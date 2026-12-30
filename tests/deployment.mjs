@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict'
 import service from '../hosting/cloudflare.mjs'
 import fs from 'node:fs'
+const heroku=fs.readFileSync('.github/workflows/deploy-heroku.yml','utf8')
+assert.match(heroku,/HIREPILOT_AUTH_MODE=google/)
+assert.match(heroku,/GOOGLE_CLIENT_ID: \$\{\{ secrets\.GOOGLE_CLIENT_ID \}\}/)
+assert.match(heroku,/GOOGLE_CLIENT_SECRET: \$\{\{ secrets\.GOOGLE_CLIENT_SECRET \}\}/)
+assert.match(heroku,/HEROKU_APP_HOST: \$\{\{ vars\.HEROKU_APP_HOST \}\}/)
+assert.match(heroku,/HEROKU_APP_ORIGIN: \$\{\{ vars\.HEROKU_APP_ORIGIN \}\}/)
+assert.doesNotMatch(heroku,/herokuapp\.com/)
 const conf=JSON.parse(fs.readFileSync('wrangler.jsonc'))
 assert.equal(conf.assets.directory,'./web')
 assert.equal(conf.triggers,undefined)

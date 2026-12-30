@@ -1,4 +1,4 @@
-# HirePilot performance report | 30 December 2026
+# HirePilot performance report | 31 December 2026
 
 ## Local cache comparison | 29 December
 
@@ -45,6 +45,17 @@ This matched pair used the running local Compose stack with PostgreSQL 17, Redis
 The task mix and pacing were identical: 10 users, 2 users/second spawn, 30 seconds, weighted board lookups plus dashboard and catalog GETs. API process CPU was sampled every 100 ms and can exceed 100% when a process uses more than one core. RSS and CPU exclude Locust, the fixture process, PostgreSQL, Redis, and the Colima VM. With caching enabled, the first cold miss populated PostgreSQL and Redis; repeated requests mostly hit the API process cache. The avoided-call metric therefore measures end-to-end cache effectiveness, not the Redis hit ratio alone.
 
 This is one matched Compose pair, not a capacity test. p99 is based on roughly 560 requests and is sensitive to a few slow samples. No stable p99 improvement or production throughput claim is made. The earlier host-only pairs are preserved above for comparison; the workload was paced near 19 requests/second in both environments.
+
+## Host-only repeat | 31 December
+
+The updated API and Google-auth dependency set were rechecked against a new synthetic loopback ATS fixture. Each mode used 10 paced users for 30 seconds, with the same task mix and 3 users/second spawn rate. The two samples ran separately and had slightly different request counts.
+
+| Cache | Requests | Throughput | p50 | p95 | p99 | API avg CPU | API peak CPU | API peak RSS | Failures | Fixture calls / board requests |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Off | 576 | 19.50 req/s | 27 ms | 57 ms | 79 ms | 6.80% | 47.60% | 85.98 MB | 0 / 576 | 376 / 376 (0% avoided) |
+| On | 556 | 19.49 req/s | 18 ms | 28 ms | 31 ms | 3.55% | 30.20% | 83.38 MB | 0 / 556 | 1 / 360 (99.72% avoided) |
+
+The samples had no failed requests and the cache-on sample made one synthetic upstream call. Request-count variance and approximate percentiles limit direct tail-latency comparisons; this is a smoke benchmark, not a capacity estimate. PostgreSQL and Redis were not connected during this host-only repeat. The Compose-backed pair remains the service-load evidence above.
 
 ## Hosted cache work | 31 December
 

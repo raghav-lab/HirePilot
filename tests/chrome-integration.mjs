@@ -110,6 +110,11 @@ async function main() {
   dashboardOrigin = `http://127.0.0.1:${dashboardPort}`
   const testExtension = path.join(temp, 'extension')
   fs.cpSync(extension, testExtension, { recursive: true })
+  const manifestFile = path.join(testExtension, 'manifest.json')
+  const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'))
+  manifest.host_permissions.push(dashboardOrigin + '/*')
+  manifest.content_scripts[0].matches.push(dashboardOrigin + '/*')
+  fs.writeFileSync(manifestFile, JSON.stringify(manifest, null, 2) + '\n')
   const backgroundFile = path.join(testExtension, 'background.js')
   const background = fs.readFileSync(backgroundFile, 'utf8')
   assert.ok(background.includes("'http://127.0.0.1:9031'"), 'Extension local-origin allowlist changed; update this isolated fixture explicitly.')
@@ -157,8 +162,9 @@ async function main() {
     `--user-data-dir=${profileDir}`,
     `--disable-extensions-except=${testExtension}`, `--load-extension=${testExtension}`,
     `--host-resolver-rules=MAP jobs.lever.co 127.0.0.1:${employerPort}`,
+    ...(process.env.HP_CHROME_DEBUG === '1' ? ['--enable-logging=stderr'] : []),
     'about:blank'
-  ], { stdio: 'ignore' })
+  ], { stdio: process.env.HP_CHROME_DEBUG === '1' ? ['ignore', 'ignore', 'inherit'] : 'ignore' })
 
   let devtools
   try {

@@ -2,7 +2,7 @@
 
 ## Runtime split
 
-HirePilot has a loopback local runtime, a Wrangler Cloudflare Worker runtime, a separately prepared Heroku runtime, and a platform-host adapter. PostgreSQL and Redis are optional for local or self-hosted discovery; they do not replace the encrypted profile vault.
+HirePilot has a loopback local runtime, a Google-authenticated FastAPI remote mode prepared for Heroku, a Wrangler Cloudflare Worker runtime, and a platform-host adapter. PostgreSQL and Redis are optional for local discovery; they do not replace the encrypted profile vault.
 
 ```mermaid
 flowchart LR
@@ -17,9 +17,11 @@ flowchart LR
   Ext -->|approved form flow| ATS[Lever, Greenhouse, Ashby]
   CF -->|read-only board requests| ATS
   Browser -->|local workspace| API[FastAPI on 127.0.0.1:9031]
+  Browser -->|authenticated remote API| API
+  API -->|OIDC code exchange and public key verification| Google[Google OAuth]
   API --> Mem[Configurable bounded process cache]
   API --> Redis[(Optional Redis cache and stream queue)]
-  API --> PG[(Optional PostgreSQL public job cache)]
+  API --> PG[(PostgreSQL public jobs, account IDs, session hashes)]
   API -->|read-only GET| ATS
   Redis --> WorkerJob[Optional local refresh worker]
   WorkerJob -->|read-only GET| ATS
@@ -38,7 +40,7 @@ The local FastAPI service accepts board IDs only for the three supported ATS pro
 
 The default per-client limits are 1,200 board lookups/minute, 60 requests/minute for heavier parse/generation endpoints, and 300 PostgreSQL searches/minute. They can be changed with `HIREPILOT_RATE_LIMIT_JOBS`, `HIREPILOT_RATE_LIMIT_EXPENSIVE`, and `HIREPILOT_RATE_LIMIT_SEARCH`. Redis enforces a shared sliding window; the loopback fallback keeps the same limit in process memory.
 
-The PostgreSQL schema is created by numbered files in `storage/migrations/`. `hirepilot_board_snapshots` has a `(provider, board_slug)` primary key and stores one current public JSON snapshot with fetch and expiry timestamps. `hirepilot_discovered_jobs` has a `(provider, board_slug, provider_job_id)` primary key and a cascading foreign key to the snapshot. It stores title, location, employment type, normalized salary amount/range/currency/period, posting time, apply URL, fetch time, and a generated search vector. Indexes cover expiry, GIN full-text search, currency+period+salary, descending posting time, and case-insensitive location prefix. `hirepilot_schema_migrations` records applied versions. The optional database never stores profile or resume fields. See [INTERVIEW-PREP.md](INTERVIEW-PREP.md) for the schema sketch and design notes.
+The PostgreSQL schema is created by numbered files in `storage/migrations/`. `hirepilot_board_snapshots` has a `(provider, board_slug)` primary key and stores one current public JSON snapshot with fetch and expiry timestamps. `hirepilot_discovered_jobs` has a `(provider, board_slug, provider_job_id)` primary key and a cascading foreign key to the snapshot. It stores title, location, employment type, normalized salary amount/range/currency/period, posting time, apply URL, fetch time, and a generated search vector. `hirepilot_users` contains an opaque Google subject and account UUID; `hirepilot_sessions` contains only a token hash, owner UUID, and expiry. No decrypted profile, resume, contacts, or Gmail token is stored in PostgreSQL. Indexes cover expiry, GIN full-text search, currency+period+salary, descending posting time, and case-insensitive location prefix. `hirepilot_schema_migrations` records applied versions. See [INTERVIEW-PREP.md](INTERVIEW-PREP.md) for the schema sketch and design notes.
 
 When Redis is unavailable, the API falls back to PostgreSQL and then its process cache; refresh falls back to a synchronous upstream GET. When PostgreSQL is unavailable, the service keeps an in-memory copy and continues discovery. The request limiter then falls back to a process-local window with a 10,000-client identity cap, which is suitable for this single-instance loopback service but does not coordinate multiple replicas.
 
@@ -58,6 +60,6 @@ The refresh worker only reads public ATS posting endpoints. It has no applicatio
 
 `compose.yaml` runs the API, worker, PostgreSQL and Redis on one Docker host. Only the API port is published, and it is bound to `127.0.0.1`; database and Redis ports remain private to the Compose network. The API and worker run as an unprivileged user. PostgreSQL and Redis data use named volumes. Health checks gate API and worker startup, and API readiness checks configured backing services.
 
-The project can still run without Docker, PostgreSQL, Redis, Node, or a paid hosting service: `Start.command` uses the existing loopback FastAPI mode. For the Wrangler Cloudflare path, D1, a private Standard R2 bucket, the GitHub R2 refresh token, and Google OAuth values need account-specific configuration; see [DEPLOYMENT.md](DEPLOYMENT.md). The Heroku workflow is gated, requires active student credits, and is not suitable for public sensitive-profile use without an authentication layer. No production database or deployment credentials are committed here.
+The project can still run without Docker, PostgreSQL, Redis, Node, or a paid hosting service: `Start.command` uses the existing loopback FastAPI mode. For the Wrangler Cloudflare path, D1, a private Standard R2 bucket, the GitHub R2 refresh token, and Google OAuth values need account-specific configuration; see [DEPLOYMENT.md](DEPLOYMENT.md). The Heroku path now has a fail-closed Google authentication boundary but remains unconfigured and unverified until the operator adds OAuth credentials and confirms service/billing readiness. No production database or deployment credentials are committed here.
 
 GitHub Actions is configured for PostgreSQL/Redis integration tests, dependency audits, frontend build, generated Worker checks, load smoke and Docker build. Recent runs are queued with no runner assigned; no hosted CI success result has been recorded.

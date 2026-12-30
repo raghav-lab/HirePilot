@@ -74,13 +74,16 @@ jobs:
         env:
           HEROKU_API_KEY: ${{ secrets.HEROKU_API_KEY }}
           HEROKU_APP_NAME: ${{ vars.HEROKU_APP_NAME }}
+          HEROKU_APP_HOST: ${{ vars.HEROKU_APP_HOST }}
           HEROKU_APP_ORIGIN: ${{ vars.HEROKU_APP_ORIGIN }}
           HEROKU_CREDITS_ACTIVE: ${{ vars.HEROKU_CREDITS_ACTIVE }}
           HEROKU_AUTH_READY: ${{ vars.HEROKU_AUTH_READY }}
         run: |
           set -euo pipefail
           test -n "$HEROKU_APP_NAME"
-          test "$HEROKU_APP_ORIGIN" = "https://$HEROKU_APP_NAME.herokuapp.com"
+          test -n "$HEROKU_APP_HOST"
+          [[ "$HEROKU_APP_HOST" =~ ^[A-Za-z0-9.-]+$ ]]
+          test "$HEROKU_APP_ORIGIN" = "https://$HEROKU_APP_HOST"
           test "$HEROKU_CREDITS_ACTIVE" = yes
           test "$HEROKU_AUTH_READY" = yes
           heroku apps:info --app "$HEROKU_APP_NAME" >/dev/null
@@ -97,11 +100,20 @@ jobs:
         env:
           HEROKU_API_KEY: ${{ secrets.HEROKU_API_KEY }}
           HEROKU_APP_NAME: ${{ vars.HEROKU_APP_NAME }}
+          HEROKU_APP_HOST: ${{ vars.HEROKU_APP_HOST }}
+          HEROKU_APP_ORIGIN: ${{ vars.HEROKU_APP_ORIGIN }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
         run: |
           set -euo pipefail
+          test -n "$GOOGLE_CLIENT_ID"
+          test -n "$GOOGLE_CLIENT_SECRET"
           heroku config:set \
-            HIREPILOT_ALLOWED_HOST="$HEROKU_APP_NAME.herokuapp.com" \
-            HIREPILOT_ALLOWED_ORIGIN="https://$HEROKU_APP_NAME.herokuapp.com" \
+            HIREPILOT_ALLOWED_HOST="$HEROKU_APP_HOST" \
+            HIREPILOT_ALLOWED_ORIGIN="$HEROKU_APP_ORIGIN" \
+            HIREPILOT_AUTH_MODE=google \
+            GOOGLE_CLIENT_ID="$GOOGLE_CLIENT_ID" \
+            GOOGLE_CLIENT_SECRET="$GOOGLE_CLIENT_SECRET" \
             HIREPILOT_BIND_HOST=0.0.0.0 \
             HIREPILOT_AUTO_MIGRATE=0 \
             HIREPILOT_WORKER_ENABLED=0 \

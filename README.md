@@ -2,7 +2,7 @@
 
 HirePilot is a privacy-conscious job search workspace for tracking roles, reviewing matches, managing recruiter conversations, and preparing applications. It combines a dark dashboard with a read-only public job discovery service and an optional Chrome extension for controlled application workflows.
 
-> **Status:** the private repository is [raghav-lab/HirePilot](https://github.com/raghav-lab/HirePilot). Local product and service checks are documented in [TEST-REPORT.md](TEST-REPORT.md). No hosted deployment has been activated. Gmail and Cloudflare still need account configuration; Heroku deployment is gated on active student credits and explicit manual dispatch.
+> **Status:** the private repository is [raghav-lab/HirePilot](https://github.com/raghav-lab/HirePilot). Local product and service checks are documented in [TEST-REPORT.md](TEST-REPORT.md). No hosted deployment has been activated. Remote FastAPI Google sign-in is implemented but needs the OAuth client and credentialed verification; Gmail and Cloudflare also need account configuration. Heroku deployment remains gated on active student credits and an explicit manual dispatch.
 
 ## Dashboard
 
@@ -22,6 +22,7 @@ These screenshots were captured locally with synthetic names, job history, and r
 - **Recruiter workflow:** import and edit contacts, block opt-outs, match recruiters to relevant openings, generate personalized drafts, record sent/replied states, and track follow-ups.
 - **Gmail integration:** separate OAuth flows for send and read-only message-header tracking. Sending requires recipient and message review. Metadata sync does not read message bodies.
 - **Private workspace:** profile data stays in the encrypted browser vault. Cloud storage, when configured, stores client-encrypted vault data. Public job cache data is separate.
+- **Remote FastAPI sign-in:** production mode uses Google OpenID Connect, short-lived state/nonce/PKCE cookies, and revocable PostgreSQL sessions. The API stores the Google subject and a hash of each session token. The encrypted profile vault stays in browser storage, namespaced by account; login does not request Gmail access.
 - **Background refresh:** the local Docker worker refreshes all 107 boards every 24 hours while the host runs. An opt-in daily GitHub Actions workflow publishes the 107 board snapshots and freshness markers to private Cloudflare R2; the Worker streams large cached feeds without parsing them into D1 rows.
 - **Hosted boundaries:** Cloudflare serves public board data and Google-authenticated encrypted vault storage. It does not host the local FastAPI/Ollama resume and AI endpoints; the local PostgreSQL/Redis worker is a separate option.
 - **Responsive dashboard:** nine destinations, compact mobile navigation, onboarding, keyboard search, and accessible status messaging.
@@ -44,8 +45,11 @@ These screenshots were captured locally with synthetic names, job history, and r
 flowchart LR
   User[Applicant] --> Browser[Dashboard in Chrome]
   Browser -->|local workspace| API[FastAPI on 127.0.0.1:9031]
+  Browser -->|remote API| OIDC[Google OIDC sign-in]
+  OIDC --> API
   API --> Cache[Process cache]
   API --> PG[(PostgreSQL public job snapshots)]
+  API -->|user IDs and session hashes| PG
   API --> Redis[(Redis cache and refresh queue)]
   Redis --> Refresh[Local background worker]
   Refresh --> PG
@@ -74,6 +78,10 @@ The local FastAPI mode works without PostgreSQL or Redis. Docker adds durable pu
 | `hirepilot_discovered_jobs` | `(provider, board_slug, provider_job_id)` primary key; normalized title, location, employment type, salary, posted time, apply URL, fetch time, and search vector. Cascades when its snapshot is replaced. |
 
 Indexes cover expiry, full-text search (GIN), salary/currency/period, posting time, and location. Redis is a hot cache and refresh queue, not the durable source of job records. These services do not store applicant profile or resume data.
+
+### Remote FastAPI accounts
+
+`hirepilot_users` stores an opaque Google subject and account UUID. `hirepilot_sessions` stores only SHA-256 session-token hashes, account UUIDs, and expiry times. PostgreSQL never receives the browser profile, resume, contact list, or Gmail token. Local loopback mode does not require OAuth; the Heroku release phase applies the additive account migration before starting remote Google authentication.
 
 ### Hosted Cloudflare D1
 
@@ -129,12 +137,12 @@ This is a cache comparison, not a capacity claim. The run was paced around 19 re
 
 Latest recorded verification in [TEST-REPORT.md](TEST-REPORT.md):
 
-- Node test runner: **64 passed, 0 failed, 0 skipped**; the full `npm test` command also passed its direct suites and Cloudflare route checks.
+- Node test runner: **65 passed, 0 failed, 0 skipped**; the full `npm test` command also passed its direct suites and Cloudflare route checks.
 - Python dependency audits: no known vulnerabilities reported for base or load-test requirements.
 - Dashboard audit: nine destinations and the reported workflows were exercised with synthetic data. Mobile browser emulation covered 320, 360, and 390 px onboarding widths and all nine routes at 390 px with no horizontal overflow.
 - Chrome for Testing: controlled extension fixture passed pairing, PDF attachment, one synthetic receipt, duplicate rejection, and request blocking.
-- PostgreSQL + Redis: see the current service-backed result in [TEST-REPORT.md](TEST-REPORT.md); `Verify.command` without service URLs reports two optional integration skips.
-- Python: **36 tests** in the current suite; the default run has two optional service skips. The latest service-backed PostgreSQL/Redis run passed all 36 with zero skips.
+- PostgreSQL + Redis: see the current service-backed result in [TEST-REPORT.md](TEST-REPORT.md); `Verify.command` without service URLs reports four optional service skips.
+- Python: **41 tests** in the current suite; the default run has four optional service skips. The latest service-backed PostgreSQL/Redis run passed all 41 with zero skips.
 - Local scheduled discovery: **107/107** snapshots refreshed, with 7,181 normalized public postings at the 30 December recorded check. R2 upload tests exercise the full catalog with synthetic fixtures; no live Cloudflare upload has been performed.
 - No real email was sent, no real application was submitted, and no hosted deployment or external publication was performed.
 
@@ -146,7 +154,7 @@ These results describe the recorded environment and checks. The hosted Worker sh
 - Scheduled GitHub Actions is best effort and can be delayed or missed. Its writer stays inert until `ENABLE_CLOUDFLARE_REFRESH=yes`. The local mock suite covers all 107 R2 object pairs and a large streamed response, but no live upload or Worker execution is verified. Fresh R2 snapshots are used for 36 hours; stale/missing data falls back to the Worker live route, whose upstream body is capped at 12 MB.
 - Cloudflare hosting does not include local FastAPI/Ollama endpoints or the local PostgreSQL/Redis refresh worker. Unsupported resume formats may need pasted text; local AI compose/rewrite requires the loopback service and Ollama.
 - Cloudflare R2 Standard has a free allowance of 10 GB-month, 1 million Class A operations, 10 million Class B operations, and free egress. These are account-level quotas and can change; monitor existing account usage and do not enable a paid plan.
-- Heroku's student credit, when activated, covers at most $13/month for 24 months. The planned Eco/Postgres/Redis stack costs exactly $13/month with no headroom, and Heroku deployment is unsuitable for public sensitive-profile use until remote API authentication is implemented. No resource is provisioned by this repository.
+- Heroku's student credit, when activated, covers at most $13/month for 24 months. The planned Eco/Postgres/Redis stack costs exactly $13/month with no headroom. Remote FastAPI authentication is implemented but has not been configured or verified against live Google OAuth or a hosted service. No resource is provisioned by this repository.
 - Gmail requires a Google OAuth Web client, authorized origin and callback, consent-screen setup, and a test mailbox. Google may require verification for wider use of Gmail scopes.
 - Chrome must remain open for its application queue. CAPTCHA, login, consent, missing answers, uncertain answers, and unsupported forms require manual action.
 - Native OS file pickers, physical mobile devices, live OAuth consent, and sending to a real mailbox were not tested.

@@ -18,7 +18,7 @@ COPY requirements.txt requirements-persistence.txt ./
 RUN python -m pip install --no-cache-dir --upgrade pip \
     && python -m pip install --no-cache-dir -r requirements.txt -r requirements-persistence.txt \
     && useradd --system --uid 10001 --create-home hirepilot
-COPY server.py discovery.py worker.py ./
+COPY server.py discovery.py worker.py auth.py ./
 COPY storage ./storage
 COPY --from=frontend /build/web ./web
 USER 10001:10001

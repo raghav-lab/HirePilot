@@ -10,6 +10,7 @@ from openpyxl import load_workbook
 from pypdf import PdfReader
 from lxml import etree as ET
 from discovery import DiscoveryService, InvalidBoard, RateLimited, fetch_board, validate_board
+import auth
 
 HOST=os.getenv('HIREPILOT_ALLOWED_HOST','127.0.0.1:9031')
 HOST_BIND=os.getenv('HIREPILOT_BIND_HOST','127.0.0.1')
@@ -42,12 +43,62 @@ async def protect(request,call_next):
  'Cross-Origin-Opener-Policy':'same-origin-allow-popups',
  'Content-Security-Policy':"default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; frame-src https://accounts.google.com; connect-src 'self' https://accounts.google.com https://www.googleapis.com https://gmail.googleapis.com https://api.lever.co https://boards-api.greenhouse.io https://api.ashbyhq.com; style-src 'self' 'unsafe-inline' https://accounts.google.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
  'Referrer-Policy':'no-referrer'})
+ if ALLOWED_ORIGIN.startswith('https://'):
+  r.headers['Strict-Transport-Security']='max-age=31536000; includeSubDomains'
  return r
+
+def auth_required():
+ return os.getenv('HIREPILOT_AUTH_MODE','local')=='google' or ALLOWED_ORIGIN.startswith('https://')
+
+def auth_store():
+ if not discovery.pg:return None
+ return auth.PostgresAuthStore(discovery.pg.pool)
+
+def remote_auth_ready():
+ return auth.configured(ALLOWED_ORIGIN,HOST,bool(discovery.pg and discovery.database_configured))
+
+async def account_id(request):
+ if not auth_required():return None
+ if not remote_auth_ready():raise HTTPException(503,'Remote authentication is not configured')
+ try:user=await run_in_threadpool(auth.current_user,request,auth_store())
+ except Exception:raise HTTPException(503,'Session storage is unavailable') from None
+ if not user:raise HTTPException(401,'Sign in with Google to continue')
+ return user
+
+@app.get('/api/session')
+async def session_status(request:Request):
+ if not auth_required():return JSONResponse({'accounts':False,'signedIn':False})
+ if not remote_auth_ready():return JSONResponse({'error':'Remote authentication is not configured'},status_code=503)
+ try:user=await run_in_threadpool(auth.current_user,request,auth_store())
+ except Exception:return JSONResponse({'error':'Session storage is unavailable'},status_code=503)
+ return JSONResponse({'accounts':True,'signedIn':bool(user),'accountId':user if user else None})
+
+@app.get('/auth/login')
+async def login(request:Request):
+ if not remote_auth_ready():raise HTTPException(503,'Google sign-in is not configured')
+ try:await run_in_threadpool(discovery.rate_limiter.check,'oauth:'+str(request.client.host if request.client else 'unknown'),20)
+ except RateLimited as exc:raise HTTPException(429,'Too many sign-in attempts',headers={'Retry-After':str(exc.retry_after)}) from None
+ return auth.start_login(ALLOWED_ORIGIN)
+
+@app.get('/auth/callback')
+async def callback(request:Request):
+ if not remote_auth_ready():raise HTTPException(503,'Google sign-in is not configured')
+ return await run_in_threadpool(auth.finish_login,request,ALLOWED_ORIGIN,auth_store())
+
+@app.post('/auth/logout')
+async def sign_out(request:Request):
+ if not remote_auth_ready():raise HTTPException(503,'Google sign-in is not configured')
+ try:return await run_in_threadpool(auth.logout,request,auth_store())
+ except Exception:raise HTTPException(503,'Session storage is unavailable') from None
 
 @app.get('/healthz')
 async def healthz():
  if not await run_in_threadpool(discovery.health):
   return JSONResponse({'status':'unavailable'},status_code=503)
+ if auth_required():
+  if not remote_auth_ready():return JSONResponse({'status':'unavailable'},status_code=503)
+  try:await run_in_threadpool(auth_store().ping)
+  except Exception:return JSONResponse({'status':'unavailable'},status_code=503)
  return JSONResponse({'status':'ok'})
 
 def parse(kind,data):
@@ -91,7 +142,8 @@ def parse(kind,data):
 @app.post('/api/{kind}')
 async def post(kind:str,request:Request):
  if kind not in ['jobs','resume','sheet','polish','draft']:raise HTTPException(404)
- identity=(request.client.host if request.client else 'unknown')+':'+kind
+ user=await account_id(request)
+ identity=(user or (request.client.host if request.client else 'unknown'))+':'+kind
  default_limit='1200' if kind=='jobs' else '60'
  limit_name='HIREPILOT_RATE_LIMIT_JOBS' if kind=='jobs' else 'HIREPILOT_RATE_LIMIT_EXPENSIVE'
  try:limit=max(1,min(int(os.getenv(limit_name,default_limit)),100000))
@@ -121,10 +173,11 @@ async def post(kind:str,request:Request):
 
 @app.get('/api/discovered-jobs')
 async def discovered_jobs(request:Request):
+ user=await account_id(request)
  if not discovery.pg:raise HTTPException(503,'PostgreSQL discovery storage is not configured')
  try:
   limit=max(1,min(int(os.getenv('HIREPILOT_RATE_LIMIT_SEARCH','300')),100000))
-  await run_in_threadpool(discovery.rate_limiter.check,'search:'+str(request.client.host if request.client else 'unknown'),limit)
+  await run_in_threadpool(discovery.rate_limiter.check,'search:'+str(user or (request.client.host if request.client else 'unknown')),limit)
  except RateLimited as exc:
   raise HTTPException(429,'Too many search requests',headers={'Retry-After':str(exc.retry_after)}) from None
  except ValueError:raise HTTPException(500,'Invalid rate limit configuration') from None

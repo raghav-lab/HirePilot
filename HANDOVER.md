@@ -2,13 +2,14 @@
 
 ## Current state
 
-HirePilot is a dark browser dashboard with a local FastAPI companion, optional PostgreSQL/Redis discovery services, a controlled Chrome extension, and a separate Cloudflare Worker workspace. The public ATS catalog stays at 107 boards. The dashboard audit and synthetic extension flows are covered by local tests; live Google OAuth and all real email/application side effects remain untested by design.
+HirePilot is a dark browser dashboard with a local FastAPI companion, optional PostgreSQL/Redis discovery services, a controlled Chrome extension, and a separate Cloudflare Worker workspace. The public ATS catalog stays at 107 boards. FastAPI now has a Google OIDC remote-auth mode backed by PostgreSQL; its tests use synthetic identities and never reach Google. The controlled Chrome test produced one receipt only from its synthetic employer fixture. Live OAuth and all real email/application side effects remain untested by design.
 
 `main` includes the deployment preparation on the private `raghav-lab/HirePilot` remote. Repo-local Git identity matches the requested identity. The deployment-preparation work was pushed normally. Recent Actions runs remain queued with no hosted CI result. Do not force-push.
 
 ## Recent deployment work
 
 - FastAPI accepts a configured HTTPS origin for production while retaining loopback defaults. `/healthz` returns 503 when configured PostgreSQL or Redis is unavailable. Compose and Docker health checks use this endpoint.
+- HTTPS FastAPI mode now fails closed unless Google OAuth credentials, exact HTTPS Host/Origin, and PostgreSQL are available. OAuth login uses state, nonce, PKCE, Google ID-token signature/audience/issuer/expiry checks, seven-day hashed sessions, and logout revocation. A first verified sign-in creates a UUID account. Encrypted browser storage is namespaced by that account; no profile or resume is stored in PostgreSQL. Migration 003 creates the account/session tables.
 - PostgreSQL pool max, process-cache entry count, and cache entry byte limit are configurable. Redis board snapshot caching can be disabled while retaining Redis-backed rate limiting/queue services.
 - `worker.py --once` refreshes the full board catalog, retries failed boards a bounded number of times, prunes expired snapshots, and returns failure if a board or cleanup failed. `scripts/migrate.py` is the Heroku release migration command.
 - Heroku files include `.python-version`, `Procfile`, persistence requirements, `.env.example`, and a manually dispatched deploy workflow with a false-by-default input, pre-deploy backup, health check, user-set active-credit gate, and app-release rollback. It does not provision services or activate charges.
@@ -20,9 +21,9 @@ The Cloudflare Free alternative uses Worker + D1 + Standard R2 and GitHub Action
 
 ## Tests and safety boundary
 
-`bash Verify.command` passed on 31 December 2026. It built the React overview, audited Node dependencies with zero reported vulnerabilities, passed npm checks, ran Python unittest discovery (36 tests, 2 optional service skips), and checked the generated Worker. A separate Python 3.13 test container connected to the active PostgreSQL 17 and Redis 7.4 Compose services with `HP_TEST_DATABASE_URL` and `HP_TEST_REDIS_URL`; all 36 tests passed with zero skips. The final local dependency audit also reported no known vulnerabilities in either Python requirements file.
+The latest verification is in `TEST-REPORT.md`. The generated Docker image includes `auth.py`; the full service-backed Python suite runs against PostgreSQL and Redis with zero skips. The full Chrome for Testing integration test confirms one synthetic receipt and blocks outside requests. The branded system Chrome 159 refuses command-line extension loading; use Chrome for Testing for extension integration. No real application or email was sent.
 
-No real application was submitted, no recruiter email was sent, and no hosted deployment occurred. The Heroku path exposes the local API methods without a user login system; do not make it a public sensitive-profile service until a remote authentication boundary is added. Keep PostgreSQL and Redis private. The Cloudflare route uses the existing Google identity session for vault operations and serves only public board data from R2.
+No real application was submitted, no recruiter email was sent, and no hosted deployment occurred. The FastAPI remote authentication is implemented but has no live Google credential or production proxy validation. Keep PostgreSQL and Redis private. The Cloudflare route uses its separate Google identity session for vault operations and serves only public board data from R2.
 
 ## Code map
 

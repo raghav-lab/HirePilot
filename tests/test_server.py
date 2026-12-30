@@ -17,9 +17,17 @@ class API(unittest.TestCase):
  def test_origin(self):
   self.assertEqual(self.c.post('/api/resume').status_code,403)
   self.assertEqual(self.c.get('/',headers={'Host':'external.example'}).status_code,403)
+ def test_remote_auth_fails_closed_without_credentials_and_database(self):
+  c=TestClient(app,base_url='https://remote.example.org')
+  headers={'Origin':'https://remote.example.org','X-HirePilot':'1'}
+  with patch.dict('os.environ',{'HIREPILOT_AUTH_MODE':'google','GOOGLE_CLIENT_ID':'','GOOGLE_CLIENT_SECRET':''}),patch.object(server,'HOST','remote.example.org'),patch.object(server,'ALLOWED_ORIGIN','https://remote.example.org'),patch.object(server.discovery,'pg',None),patch.object(server.discovery,'database_configured',False):
+   self.assertEqual(c.get('/api/session').status_code,503)
+   self.assertEqual(c.get('/healthz').status_code,503)
+   self.assertEqual(c.post('/api/resume',headers=headers,content=b'not a resume').status_code,503)
  def test_configured_https_origin_and_health(self):
   c=TestClient(app,base_url='http://demo.example.org')
-  with patch.object(server,'HOST','demo.example.org'),patch.object(server,'ALLOWED_ORIGIN','https://demo.example.org'):
+  pg=MagicMock()
+  with patch.dict('os.environ',{'HIREPILOT_AUTH_MODE':'google','GOOGLE_CLIENT_ID':'synthetic-client.apps.googleusercontent.com','GOOGLE_CLIENT_SECRET':'synthetic-only-secret'}),patch.object(server,'HOST','demo.example.org'),patch.object(server,'ALLOWED_ORIGIN','https://demo.example.org'),patch.object(server.discovery,'pg',pg),patch.object(server.discovery,'database_configured',True),patch('server.auth.current_user',return_value='synthetic-user'):
    self.assertEqual(c.post('/api/resume',headers={'Origin':'https://demo.example.org','X-HirePilot':'1'},content=b'bad').status_code,422)
    with patch('server.discovery.health',return_value=True):
     self.assertEqual(c.get('/healthz').status_code,200)

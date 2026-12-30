@@ -4,21 +4,37 @@ async function until(fn){
  for(let i=0;i<300;i++){if(fn())return;await new Promise(ok=>setTimeout(ok,30))}
  throw Error('UI condition timed out: '+fn)
 }
-function boot(cipher,url='https://workspace.example.org/'){
+function boot(cipher,url='https://workspace.example.org/',session=null){
  const dom=new JSDOM(fs.readFileSync('web/index.html','utf8'),{runScripts:'outside-only',url,pretendToBeVisual:true})
  const w=dom.window,d=w.document
  Object.defineProperty(w,'crypto',{value:crypto})
  if(cipher)w.localStorage.setItem('hirepilot-v1',cipher)
- Object.assign(w,{TextEncoder,TextDecoder,structuredClone,scrollTo(){},alert:m=>{throw Error(m)},fetch:async()=>({ok:true,json:async()=>[]})})
+ Object.assign(w,{TextEncoder,TextDecoder,structuredClone,scrollTo(){},alert:m=>{throw Error(m)},fetch:async target=>target==='/api/session'&&session?({ok:true,headers:{get:()=> 'application/json'},json:async()=>session}):({ok:true,json:async()=>[]})})
  const NativeFormData=w.FormData
  w.FormData=class extends NativeFormData{
   constructor(form){super(form);for(const input of form?.querySelectorAll('input[type=file][name]')||[])if(input.files?.length){this.delete(input.name);for(const file of input.files)this.append(input.name,file,file.name)}}
  }
  w.HTMLDialogElement.prototype.showModal=function(){this.open=true}
  w.HTMLDialogElement.prototype.close=function(){this.open=false}
- w.eval(Array.from(d.scripts,n=>fs.readFileSync('web/'+n.getAttribute('src'),'utf8')).join('\n;\n')+'\n;window.flushVault=()=>saveQueue;window.inspectDB=()=>db;window.followAudit=r=>followTarget(r,db);window.setTestConnection=x=>connected=x')
+ w.eval(Array.from(d.scripts,n=>fs.readFileSync('web/'+n.getAttribute('src'),'utf8')).join('\n;\n')+'\n;window.flushVault=()=>saveQueue;window.inspectDB=()=>db;window.inspectSlot=()=>slot;window.followAudit=r=>followTarget(r,db);window.setTestConnection=x=>connected=x')
  return {w,d}
 }
+test('remote Google accounts get separate encrypted browser vault namespaces',async t=>{
+ const one='2f5a44c0-cb2a-4e1e-963d-d8886d701e2a',two='5d47bd31-9cf4-428d-9bc4-21d2b63d6980'
+ const first=boot(undefined,'https://remote.example.org/',{accounts:true,signedIn:true,accountId:one})
+ t.after(()=>first.w.close())
+ await until(()=>first.d.querySelector('#f'))
+ assert.equal(first.w.inspectSlot(),'hirepilot-v1:account:'+one)
+ const second=boot(undefined,'https://remote.example.org/',{accounts:true,signedIn:true,accountId:two})
+ t.after(()=>second.w.close())
+ await until(()=>second.d.querySelector('#f'))
+ assert.equal(second.w.inspectSlot(),'hirepilot-v1:account:'+two)
+ assert.notEqual(first.w.inspectSlot(),second.w.inspectSlot())
+ const signedOut=boot(undefined,'https://remote.example.org/',{accounts:true,signedIn:false,accountId:null})
+ t.after(()=>signedOut.w.close())
+ await until(()=>signedOut.d.querySelector('a[href="/auth/login"]'))
+ assert.match(signedOut.d.body.textContent,/Sign in or create your account with Google/)
+})
 async function createWorkspace(d,pw='Synthetic UI audit password'){
  await until(()=>d.querySelector('#f'))
  for(const [name,value] of Object.entries({name:'QA User',email:'qa@example.org',pw,again:pw}))d.querySelector('[name='+name+']').value=value

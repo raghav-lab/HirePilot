@@ -2,7 +2,8 @@
 const $=s=>document.getElementById(s),esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const icon=k=>!k?'':'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+(shapes[k]||[]).map(([tag,a])=>'<'+tag+' '+Object.entries(a).map(([k,v])=>k+'="'+esc(v)+'"').join(' ')+'/>').join('')+'</svg>'
 const btn=(a,t,k='',c='')=>'<button type="button" class="'+c+'" data-a="'+esc(a)+'">'+icon(k)+esc(t)+'</button>',tag=(t,c='')=>'<span class="tag '+c+'">'+esc(t)+'</span>',today=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Kolkata'})
-const local=location.hostname==='127.0.0.1'&&location.port==='9031',slot='hirepilot-v1'
+const local=location.hostname==='127.0.0.1'&&location.port==='9031'
+let slot='hirepilot-v1'
 let db=empty(),key,salt,view=0,filter='',query='',sort='Match',timer,saveQueue=Promise.resolve(),pending,editId,revision=null
 const pages=['Overview','Discover','Applications','Needs review','Contacts','Outreach','My profile','Settings','Automation'],ico=['LayoutDashboard','Compass','BriefcaseBusiness','CircleAlert','Users','Mail','UserRound','Settings','Zap']
 const stages=['Saved','Review','Applied','Assessment','Interview','Offer','Rejected','Withdrawn','Archived']
