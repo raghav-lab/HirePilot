@@ -1,0 +1,24 @@
+{
+  "name": "hirepilot",
+  "version": "0.8.0",
+  "private": true,
+  "scripts": {
+    "build": "tsc --noEmit && esbuild src/overview.tsx --bundle --minify --external:horizon.svg --legal-comments=inline --outfile=web/overview.js",
+    "test": "node tests/core.cjs && node tests/platform.cjs && node tests/outreach.cjs && node tests/deployment.mjs && node --test --test-concurrency=1 tests/*.test.cjs",
+    "test:chrome": "node tests/chrome-integration.mjs",
+    "verify:boards": "node scripts/verify-boards.mjs",
+    "test:chrome:preview-live": "node tests/chrome-preview-live.mjs"
+  },
+  "dependencies": {
+    "lucide-react": "1.96.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "esbuild": "0.28.2",
+    "jsdom": "28.1.0",
+    "typescript": "5.9.3"
+  }
+}

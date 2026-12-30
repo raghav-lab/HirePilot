@@ -1,0 +1,3 @@
+# Optional self-hosted discovery cache, durable snapshot store, and queue.
+psycopg[binary,pool]==3.3.11
+redis==8.2.1

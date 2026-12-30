@@ -1,0 +1,76 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-hirepilot}
+      POSTGRES_USER: ${POSTGRES_USER:-hirepilot}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-hirepilot-local-only}
+    volumes:
+      - hirepilot-postgres:/var/lib/postgresql/data
+      - ./storage/migrations/001_discovery.sql:/docker-entrypoint-initdb.d/001_discovery.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.4-alpine
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-hirepilot-local-only}
+      REDISCLI_AUTH: ${REDIS_PASSWORD:-hirepilot-local-only}
+    command: ["/bin/sh", "-c", "exec redis-server --appendonly yes --appendfsync everysec --requirepass \"$${REDIS_PASSWORD}\""]
+    volumes:
+      - hirepilot-redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    restart: unless-stopped
+
+  app:
+    build: .
+    environment: &hirepilot-runtime
+      DATABASE_URL: postgresql://${POSTGRES_USER:-hirepilot}:${POSTGRES_PASSWORD:-hirepilot-local-only}@db:5432/${POSTGRES_DB:-hirepilot}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-hirepilot-local-only}@redis:6379/0
+      HIREPILOT_AUTO_MIGRATE: "1"
+      HIREPILOT_WORKER_ENABLED: "1"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:9031:9031"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9031/', timeout=2).read(1)"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
+    restart: unless-stopped
+
+  worker:
+    build: .
+    command: ["python", "worker.py"]
+    environment:
+      <<: *hirepilot-runtime
+      HIREPILOT_AUTO_MIGRATE: "0"
+    depends_on:
+      app:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, redis; redis.Redis.from_url(os.environ['REDIS_URL'], socket_connect_timeout=1, socket_timeout=1).ping()"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  hirepilot-postgres:
+  hirepilot-redis:

@@ -1,0 +1,5 @@
+[
+ {"provider":"lever","slug":"ion","company":"ION Group","locations":["India","Noida","Mumbai","Hyderabad","Pune","Gurugram"],"roles":["Developer","Engineer","Analyst"]},
+ {"provider":"lever","slug":"hevodata","company":"Hevo Data","locations":["India","Bangalore","Bengaluru"],"roles":["Engineer","Developer","SDE"]},
+ {"provider":"greenhouse","slug":"enterpret","company":"Enterpret","locations":["India","Bangalore","Bengaluru"],"roles":["Engineer","Developer","SDE"]}
+]

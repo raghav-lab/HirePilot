@@ -1,0 +1,58 @@
+name: HirePilot checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: hirepilot_test
+          POSTGRES_USER: hirepilot
+          POSTGRES_PASSWORD: test-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hirepilot -d hirepilot_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    env:
+      HP_TEST_DATABASE_URL: postgresql://hirepilot:test-only-password@127.0.0.1:5432/hirepilot_test
+      HP_TEST_REDIS_URL: redis://127.0.0.1:6379/0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install --upgrade pip && python -m pip install -r requirements-load.txt -r requirements-persistence.txt pip-audit
+      - run: pip-audit -r requirements-load.txt && pip-audit -r requirements-persistence.txt
+      - run: python -m unittest discover -s tests
+      - run: npm ci
+      - run: npm audit --audit-level=high
+      - run: npm run build
+      - run: git diff --exit-code -- web/overview.js web/overview.css
+      - run: npm test
+      - run: python hosting/build.py /tmp/hp.mjs && node tests/worker.mjs /tmp/hp.mjs
+      - run: python tests/load/run_local.py --cache-mode on --users 10 --spawn-rate 2 --duration 15 --output /tmp/hirepilot-ci-load
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hirepilot-local-load-report
+          path: /tmp/hirepilot-ci-load*
+          if-no-files-found: ignore
+      - run: docker build --tag hirepilot-ci:latest .
