@@ -1,6 +1,6 @@
 let connected=null,mailBusy=false
 function importPeople(){
- modal('Import recruiter lists','<p>Select both spreadsheets together. HirePilot reads contact columns across all tabs. Placement schedules and package estimates do not create jobs. Nothing is sent during import.</p>'+field('files','Recruiter sheets','','file','accept=".csv,.xlsx" multiple required')+'<small>Use only contacts you are authorized to contact. Conflicting employers stay blocked.</small>','Check files',async(_,form)=>{
+ modal('Import recruiter lists','<p>Select both spreadsheets together. HirePilot reads contact columns across all tabs. Placement schedules and package estimates do not create jobs. Nothing is sent during import.</p>'+field('files','Recruiter sheets','','file','accept=".csv,.xlsx" multiple required')+btn('template:contacts','Get CSV template','Download')+'<small>Use only contacts you are authorized to contact. Conflicting employers stay blocked.</small>','Check files',async(_,form)=>{
  const sheets=[]
  for(const file of form.elements.files.files){
  if(file.size>5000000)throw Error('File exceeds 5 MB.')

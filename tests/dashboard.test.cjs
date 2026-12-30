@@ -4,8 +4,8 @@ async function until(fn){
  for(let i=0;i<300;i++){if(fn())return;await new Promise(ok=>setTimeout(ok,30))}
  throw Error('UI condition timed out: '+fn)
 }
-function boot(cipher){
- const dom=new JSDOM(fs.readFileSync('web/index.html','utf8'),{runScripts:'outside-only',url:'https://workspace.example.org/',pretendToBeVisual:true})
+function boot(cipher,url='https://workspace.example.org/'){
+ const dom=new JSDOM(fs.readFileSync('web/index.html','utf8'),{runScripts:'outside-only',url,pretendToBeVisual:true})
  const w=dom.window,d=w.document
  Object.defineProperty(w,'crypto',{value:crypto})
  if(cipher)w.localStorage.setItem('hirepilot-v1',cipher)
@@ -146,6 +146,122 @@ test('job and recruiter CSV imports pass through preview and save confirmation',
  d.querySelector('#box form').requestSubmit();await until(()=>d.querySelector('header strong').textContent==='Outreach'&&w.inspectDB().contacts.some(c=>c.email==='recruiting@csvlabs.example'))
  assert.equal(w.inspectDB().contacts[0].email,'recruiting@csvlabs.example')
  assert.equal((w.inspectDB().outbox||[]).length,0,'imports do not send email')
+})
+test('job and contact templates and confirmed CSV export download the expected data',async t=>{
+ const {w,d}=boot();t.after(async()=>{await w.flushVault();w.close()})
+ await createWorkspace(d)
+ const blobs=new Map(),links=[];let serial=0
+ w.URL.createObjectURL=blob=>{const url='blob:synthetic-'+(++serial);blobs.set(url,blob);return url}
+ w.URL.revokeObjectURL=()=>{}
+ w.HTMLAnchorElement.prototype.click=function(){links.push({url:this.href,name:this.download})}
+ d.querySelector('nav [data-a="go:1"]').click()
+ d.querySelector('[data-a=job]').click();await until(()=>d.querySelector('#box[open] [name=company]'))
+ const job=d.querySelector('#box form');job.elements.company.value='Template Labs';job.elements.role.value='Software Engineer';job.requestSubmit()
+ await until(()=>d.querySelector('#list').textContent.includes('Template Labs'))
+ d.querySelector('[data-a=import]').click();await until(()=>d.querySelector('#box[open] [data-a="template:jobs"]'))
+ d.querySelector('[data-a="template:jobs"]').click();await until(()=>links.some(x=>x.name==='jobs.csv'))
+ assert.match(await blobs.get(links.at(-1).url).text(),/^Company,Role,Location/)
+ d.querySelector('[data-a=close]').click()
+ d.querySelector('nav [data-a="go:4"]').click();d.querySelector('[data-a=contacts]').click();await until(()=>d.querySelector('#box[open] [data-a="template:contacts"]'))
+ d.querySelector('[data-a="template:contacts"]').click();await until(()=>links.some(x=>x.name==='contacts.csv'))
+ assert.match(await blobs.get(links.at(-1).url).text(),/^Company,Name,Email,Source,Notes/)
+ d.querySelector('[data-a=close]').click()
+ d.querySelector('nav [data-a="go:1"]').click();w.confirm=()=>true;d.querySelector('[data-a=export]').click()
+ await until(()=>links.some(x=>x.name==='jobs.csv'&&x.url!==links[0].url))
+ const exported=await blobs.get(links.at(-1).url).text()
+ assert.match(exported,/"Template Labs","Software Engineer"/)
+})
+test('studio evidence, text download, print preview, and draft save work without submitting anything',async t=>{
+ const {w,d}=boot();t.after(async()=>{await w.flushVault();w.close()})
+ await createWorkspace(d)
+ d.querySelector('nav [data-a="go:6"]').click();await until(()=>d.querySelector('#profile'))
+ d.querySelector('#profile [name=skills]').value='Java, Python'
+ d.querySelector('#profile [name=intro]').value='Built a Java service for internal tooling.'
+ d.querySelector('#profile [name=projects]').value='Created a Java service that reduced manual processing.'
+ d.querySelector('#profile').requestSubmit();await until(()=>d.querySelector('.pilot'))
+ d.querySelector('nav [data-a="go:1"]').click();d.querySelector('[data-a=job]').click();await until(()=>d.querySelector('#box[open] [name=company]'))
+ const job=d.querySelector('#box form');job.elements.company.value='Studio Labs';job.elements.role.value='Software Engineer';job.elements.url.value='https://studiolabs.example/jobs/engineer';job.requestSubmit()
+ await until(()=>d.querySelector('#list').textContent.includes('Studio Labs'))
+ d.querySelector('#list [data-a^="job:"]').click();await until(()=>d.querySelector('#box[open] [data-a^="tailor:"]'))
+ d.querySelector('#box [data-a^="tailor:"]').click();await until(()=>d.querySelector('#box[open] [name=resumeDraft]'))
+ const blobs=new Map(),links=[];let serial=0
+ w.URL.createObjectURL=blob=>{const url='blob:studio-'+(++serial);blobs.set(url,blob);return url};w.URL.revokeObjectURL=()=>{}
+ w.HTMLAnchorElement.prototype.click=function(){links.push({url:this.href,name:this.download})}
+ const form=d.querySelector('#box form');form.elements.question.value='Describe your Java service project.'
+ d.querySelector('#box [data-a^="evidence:"]').click();await until(()=>form.elements.answer.value.includes('Java service'))
+ const initial=form.elements.resumeDraft.value;assert.match(initial,/Studio Labs/)
+ d.querySelector('[data-a=resumeText]').click();await until(()=>links.length===1)
+ assert.equal(links[0].name,'resume.txt');assert.equal(await blobs.get(links[0].url).text(),initial)
+ let printed='';w.print=()=>{printed=d.querySelector('#printableCV')?.textContent||''}
+ d.querySelector('[data-a=printCV]').click();assert.equal(printed,initial);assert.equal(d.querySelector('#printableCV'),null)
+ form.elements.answer.value='Reviewed synthetic answer.';form.requestSubmit();await until(()=>!d.querySelector('#box').open)
+ assert.equal(w.inspectDB().jobs[0].answer,'Reviewed synthetic answer.')
+ assert.equal((w.inspectDB().outbox||[]).length,0)
+})
+test('local AI compose and resume rewrite use the reviewable local draft endpoint',async t=>{
+ const {w,d}=boot(undefined,'http://127.0.0.1:9031/');t.after(async()=>{await w.flushVault();w.close()})
+ await createWorkspace(d)
+ d.querySelector('nav [data-a="go:1"]').click();d.querySelector('[data-a=job]').click();await until(()=>d.querySelector('#box[open] [name=company]'))
+ const job=d.querySelector('#box form');job.elements.company.value='Local AI Labs';job.elements.role.value='Software Engineer';job.elements.desc.value='Java service';job.requestSubmit()
+ await until(()=>d.querySelector('#list').textContent.includes('Local AI Labs'))
+ d.querySelector('#list [data-a^="job:"]').click();await until(()=>d.querySelector('#box[open] [data-a^="tailor:"]'))
+ d.querySelector('#box [data-a^="tailor:"]').click();await until(()=>d.querySelector('#box[open] [data-a^="compose:"]'))
+ let calls=0
+ w.fetch=async(url,options)=>{assert.equal(url,'/api/draft');const body=JSON.parse(options.body);assert.ok(['compose','rewrite'].includes(body.mode));calls++;return{ok:true,json:async()=>({text:calls===1?'Synthetic personalized draft.':'Synthetic tailored resume.'})}}
+ const form=d.querySelector('#box form');form.elements.question.value='Tell me about your service.'
+ d.querySelector('#box [data-a^="compose:"]').click();await until(()=>form.elements.answer.value==='Synthetic personalized draft.')
+ d.querySelector('[data-a^="rewrite:"]').click();await until(()=>form.elements.resumeDraft.value==='Synthetic tailored resume.')
+ assert.equal(calls,2)
+ form.requestSubmit();await until(()=>!d.querySelector('#box').open)
+ assert.equal(w.inspectDB().jobs[0].answer,'Synthetic personalized draft.')
+ assert.equal(w.inspectDB().jobs[0].resumeDraft,'Synthetic tailored resume.')
+ assert.equal((w.inspectDB().outbox||[]).length,0)
+})
+test('remember and forget PDF controls store only encrypted local bytes',async t=>{
+ const {w,d}=boot();t.after(async()=>{await w.flushVault();w.close()})
+ await createWorkspace(d)
+ const records=new Map();w.indexedDB={open(){const req={};setTimeout(()=>{let fresh=false;const database={createObjectStore(){fresh=true},transaction(){const tx={objectStore(){return{put(value,id){records.set(id,value);return{}},delete(id){records.delete(id);return{}},get(id){return{result:records.get(id)}}}}};setTimeout(()=>tx.oncomplete?.(),0);return tx},close(){}};req.result=database;if(fresh)req.onupgradeneeded?.();req.onsuccess?.()},0);return req}}
+ d.querySelector('nav [data-a="go:8"]').click();await until(()=>d.querySelector('#batchForm'))
+ const input=d.querySelector('#batchCV'),file=new File(['%PDF-1.4 synthetic resume private marker'],'synthetic.pdf',{type:'application/pdf'});let selectedFiles=[file]
+ Object.defineProperty(input,'files',{configurable:true,get(){return selectedFiles},set(value){selectedFiles=value}})
+ Object.defineProperty(input,'value',{configurable:true,get(){return selectedFiles.length?'C:\\fakepath\\'+selectedFiles[0].name:''},set(value){if(value==='')selectedFiles=[]}})
+ d.querySelector('[data-a=savePDF]').click();await until(()=>d.querySelector('#cvStatus').textContent.includes('Encrypted PDF saved'))
+ assert.equal(records.size,1)
+ const record=[...records.values()][0];assert.equal(Buffer.from(record.cipher).includes(Buffer.from('private marker')),false)
+ d.querySelector('[data-a=forgetPDF]').click();await until(()=>d.querySelector('#cvStatus').textContent.includes('Local copy removed'))
+ assert.equal(records.size,0);assert.equal(input.files.length,0)
+})
+test('encrypted backup can be restored into a separate empty workspace',async t=>{
+ const first=boot();t.after(async()=>{await first.w.flushVault();first.w.close()})
+ await createWorkspace(first.d)
+ const blobs=new Map();first.w.URL.createObjectURL=blob=>{blobs.set('blob:backup',blob);return 'blob:backup'};first.w.URL.revokeObjectURL=()=>{}
+ first.w.HTMLAnchorElement.prototype.click=function(){}
+ first.d.querySelector('nav [data-a="go:7"]').click();first.d.querySelector('[data-a=backup]').click()
+ await until(()=>blobs.has('blob:backup'));const backup=await blobs.get('blob:backup').text()
+ const second=boot();t.after(async()=>{await second.w.flushVault();second.w.close()})
+ await until(()=>second.d.querySelector('[data-a=restore]'));second.d.querySelector('[data-a=restore]').click()
+ await until(()=>second.d.querySelector('#box[open] input[type=file][name=file]'))
+ const input=second.d.querySelector('#box input[type=file]'),file=new second.w.File([backup],'hirepilot-backup.json',{type:'application/json'});let selectedFiles=[file]
+ Object.defineProperty(input,'files',{configurable:true,get(){return selectedFiles},set(value){selectedFiles=value}})
+ Object.defineProperty(input,'value',{configurable:true,get(){return selectedFiles.length?'C:\\fakepath\\'+selectedFiles[0].name:''},set(value){if(value==='')selectedFiles=[]}})
+ const form=second.d.querySelector('#box form');assert.equal(typeof form.onsubmit,'function',form.outerHTML);form.elements.pw.value='Synthetic UI audit password';await form.onsubmit({preventDefault(){},currentTarget:form})
+ assert.equal(second.w.inspectDB().profile.name,'QA User')
+ assert.equal(second.d.querySelector('#profile [name=name]').value,'QA User')
+})
+test('outreach pagination and follow-up sent or clear controls keep records accurate',async t=>{
+ const {w,d}=boot();t.after(async()=>{await w.flushVault();w.close()})
+ await createWorkspace(d)
+ w.inspectDB().contacts=Array.from({length:31},(_,i)=>({id:'person-'+i,company:'Company '+i,email:'recruiter'+i+'@company'+i+'.example',name:'Recruiter '+i,state:'New'}))
+ d.querySelector('nav [data-a="go:4"]').click();await until(()=>d.querySelector('#contacts .lead'))
+ assert.equal(d.querySelectorAll('#contacts .lead').length,30)
+ d.querySelector('[data-a=nextpeople]').click();assert.equal(d.querySelectorAll('#contacts .lead').length,1)
+ assert.match(d.querySelector('#totals').textContent,/Page 2 of 2/)
+ d.querySelector('[data-a=prevpeople]').click();assert.equal(d.querySelectorAll('#contacts .lead').length,30)
+ const sent={email:'recruiter0@company0.example',followDraft:Date.now(),followupState:'Draft opened'}
+ w.inspectDB().outbox=[sent];d.querySelector('nav [data-a="go:8"]').click();await until(()=>d.querySelector('[data-a^="followSent:"]'))
+ d.querySelector('[data-a^="followSent:"]').click();assert.equal(sent.followupState,'Sent');assert.ok(sent.followupSent)
+ const unsent={email:'recruiter1@company1.example',followDraft:Date.now(),followupState:'Draft opened'};w.inspectDB().outbox.push(unsent);w.eval('batchProgress()')
+ w.confirm=()=>true;d.querySelector('[data-a^="followClear:"]').click();assert.equal(unsent.followDraft,undefined);assert.equal(unsent.followupState,undefined)
 })
 test('job list search, filters, studio, recruiter match, and removal buttons work',async t=>{
  const {w,d}=boot();t.after(async()=>{await w.flushVault();w.close()})

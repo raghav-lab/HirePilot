@@ -18,7 +18,8 @@ function persist(){
 function lock(){connected=null;saveQueue.then(()=>{if(!syncError)location.reload();else toast("Sync failed. Back up your changes before reloading.")})}
 function modal(title,html,submit='',handler=null){
  const box=$('box');box.innerHTML='<div class=bar><h2>'+esc(title)+'</h2>'+btn('close','Close','X','bare mini')+'</div><form id=f class=stack autocomplete=off>'+html+'<div id=err class=error role=alert></div>'+(submit?'<button type=submit class=main>'+esc(submit)+'</button>':'')+'</form>'
- $('f').onsubmit=async e=>{e.preventDefault();const form=e.currentTarget;if(!handler)return;const b=form.querySelector('[type=submit]');b.disabled=true;try{await handler(Object.fromEntries(new FormData(form)),form)}catch(e){error(e)}finally{b.disabled=false}}
+ const form=box.querySelector('form')
+ form.onsubmit=async e=>{e.preventDefault();const active=e.currentTarget;if(!handler)return;const b=active.querySelector('[type=submit]');b.disabled=true;try{await handler(Object.fromEntries(new FormData(active)),active)}catch(e){error(e)}finally{b.disabled=false}}
  if(!box.open)box.showModal();box.scrollTop=0
 }
 $('box').onclose=()=>{if(!$('box').open)$('box').innerHTML=''}

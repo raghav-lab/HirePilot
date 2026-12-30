@@ -37,7 +37,7 @@ Recruitment email synchronization requests Gmail metadata only. It fetches recen
 
 ## Priorities and acceptance criteria
 
-1. The synthetic dashboard control audit covers all nine routes and the major controls. Chrome device emulation found no horizontal overflow on the onboarding screen at 320, 360, or 390 px and on all routes at 390 px. Live OS file picking still depends on the user's browser.
+1. The synthetic dashboard control audit covers all nine routes and the major controls, including encrypted backup restore, recruiter CSV template downloads, PDF storage, evidence drafting and follow-up controls. It fixed a duplicate-form-ID submit-handler bug and the missing recruiter template. Chrome device emulation found no horizontal overflow on the onboarding screen at 320, 360, or 390 px and on all routes at 390 px. Live OS file picking still depends on the user's browser.
 2. Contact import, matching, personalized drafts, manual sent/replied states, follow-up controls, and mocked Gmail metadata/send flows are covered. Live OAuth consent and mailbox behavior need the user's OAuth Web client and test mailbox; do not send to real recipients during verification.
 3. Keep application dispatch and confirmation distinct. The isolated Chrome fixture covers pairing, attachment, one controlled receipt, duplicate prevention and blocked requests. Real employer submissions remain outside testing. Employer logins, CAPTCHA, consent and uncertain/custom questions stay in manual review.
 4. Keep the local stack and hosted path separate. The local PostgreSQL/Redis stack is service-backed and tested with no skipped integration cases. The hosted D1/OAuth deployment still needs account-specific values and explicit publication authorization.
