@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
-import service from '../hosting/cloudflare.mjs'
+import service,{refreshCrons} from '../hosting/cloudflare.mjs'
 import fs from 'node:fs'
 const conf=JSON.parse(fs.readFileSync('wrangler.jsonc'))
 assert.equal(conf.assets.directory,'./web')
-assert.deepEqual(conf.triggers.crons,['17 1 * * *'])
+assert.deepEqual(conf.triggers.crons,refreshCrons)
 const manifest=JSON.parse(fs.readFileSync('extension/manifest.json','utf8'))
 assert.equal(manifest.version,'0.8.0')
 assert.deepEqual(manifest.host_permissions,['https://jobs.lever.co/*','https://job-boards.greenhouse.io/*','https://jobs.ashbyhq.com/*'])
@@ -30,8 +30,16 @@ global.fetch=async url=>{assert.match(String(url),/job-board\/mistral\.ai\?inclu
 assert.equal((await (await call('/api/jobs',{...opt,body:JSON.stringify({slug:'mistral.ai',provider:'ashby'})})).json())[0].title,'AI Engineer')
 const refreshed=[]
 global.fetch=async()=>Response.json([{title:'Synthetic scheduled listing'}])
-let scheduledWork
-await service.scheduled({}, {DB:{prepare(sql){assert.match(sql,/INSERT OR REPLACE INTO boards/);return {bind(...values){return {run:async()=>{refreshed.push(values)}}}}}}}, {waitUntil(promise){scheduledWork=promise}})
-await scheduledWork
-assert.equal(refreshed.length,globalThis.HirePilotBoards.filter(board=>board.priority!=='global').length)
+for(const cron of refreshCrons){
+ let scheduledWork
+ await service.scheduled({cron}, {DB:{prepare(sql){assert.match(sql,/INSERT OR REPLACE INTO boards/);return {bind(...values){return {run:async()=>{refreshed.push({cron,values})}}}}}}}, {waitUntil(promise){scheduledWork=promise}})
+ await scheduledWork
+}
+const expected=globalThis.HirePilotBoards.map(board=>`${board.provider}/${board.slug}`).sort()
+assert.deepEqual(refreshed.map(item=>item.values[0]).sort(),expected)
+for(const cron of refreshCrons){
+ const count=refreshed.filter(item=>item.cron===cron).length
+ assert.ok(count<=22,`cron ${cron} handled ${count} boards`)
+}
+assert.equal(refreshed.length,107)
 console.log('Cloudflare route checks passed')

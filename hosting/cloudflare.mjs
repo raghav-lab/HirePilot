@@ -1,6 +1,9 @@
 import {account} from './accounts.mjs'
 import '../web/boards.js'
-const boards=globalThis.HirePilotBoards.filter(board=>board.priority!=='global')
+const boards=globalThis.HirePilotBoards
+export const refreshCrons=['17 1 * * *','17 5 * * *','17 9 * * *','17 13 * * *','17 17 * * *']
+const boardShards=Array.from({length:refreshCrons.length},()=>[])
+boards.forEach((board,index)=>boardShards[index%boardShards.length].push(board))
 const headers={'X-Content-Type-Options':'nosniff','Cache-Control':'no-store','Referrer-Policy':'no-referrer'}
 async function boundedJson(req,maxBytes){
  const declared=req.headers.get('Content-Length')
@@ -50,9 +53,11 @@ async function board(req){
   return Response.json(rows.slice(0,2000).map(j=>Object.fromEntries(keys.filter(k=>j[k]!=null).map(k=>[k,typeof j[k]==='string'?j[k].slice(0,12000):j[k]]))),{headers})
  }finally{clearTimeout(timer)}
 }
-export async function refresh(env){
+export async function refresh(env,cron=refreshCrons[0]){
  if(!env.DB)return
- const pending=boards.slice()
+ const shardIndex=refreshCrons.indexOf(cron)
+ if(shardIndex<0)return
+ const pending=boardShards[shardIndex].slice()
  async function next(){
  while(pending.length){
  const {provider,slug}=pending.shift()
@@ -66,7 +71,7 @@ export async function refresh(env){
  }
  await Promise.all([next(),next(),next()])
 }
-export default {scheduled(event,env,ctx){ctx.waitUntil(refresh(env))},async fetch(req,env){
+export default {scheduled(event,env,ctx){ctx.waitUntil(refresh(env,event.cron))},async fetch(req,env){
  const path=new URL(req.url).pathname
  if(env.DB&&(path.startsWith('/api/')||path.startsWith('/auth/'))){
   try{
