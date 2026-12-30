@@ -9,7 +9,7 @@
 - **Local services:** Compose services include PostgreSQL 17 and Redis 7.4. Health checks now cover configured dependencies, and the API pool/cache limits are configurable. The one-shot worker refreshes the full catalog and fails its process if any board or cleanup step fails.
 - **Cloudflare:** the Worker can stream a fresh large snapshot from R2; daily GitHub Actions avoids the Worker Cron CPU and D1 row-size bottlenecks. The run is scheduled for 04:23 UTC, away from the top of the hour, but remains inert until `ENABLE_CLOUDFLARE_REFRESH=yes`. The Worker and uploader are locally tested only; no R2 bucket, D1 database, deploy token, or live execution exists. Hosted mode does not provide the local FastAPI/Ollama endpoints.
 - **Heroku:** Python runtime, Procfile, release migration, health endpoint, cache/pool limits, manual deployment workflow, backup-before-deploy, and app-release rollback are prepared. Heroku's student credit and service account are not active here. Deployment is gated by a user-set credit confirmation and a manual workflow dispatch. Exact planned monthly cost is $13 USD with no headroom.
-- **GitHub:** `raghav-lab/HirePilot` is private and `main` was pushed at `8282f83`. The initial Actions run was still queued during the last check. Current deployment changes are not yet pushed.
+- **GitHub:** `raghav-lab/HirePilot` is private and `main` includes the deployment preparation. Recent Actions runs remain queued; no hosted CI result is claimed.
 
 ## Latest checks
 

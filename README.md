@@ -142,7 +142,7 @@ These results describe the recorded environment and checks. The hosted Worker sh
 
 ## Current limitations
 
-- No Cloudflare account, D1 database, R2 bucket, production origin, or OAuth client is configured here. The private GitHub repository exists and the initial push at `8282f83` completed; the first Actions run was still queued at the last check.
+- No Cloudflare account, D1 database, R2 bucket, production origin, or OAuth client is configured here. The private repository is up to date; GitHub has not assigned runners to recent Actions runs, so no hosted CI result is available yet.
 - Scheduled GitHub Actions is best effort and can be delayed or missed. Its writer stays inert until `ENABLE_CLOUDFLARE_REFRESH=yes`. The local mock suite covers all 107 R2 object pairs and a large streamed response, but no live upload or Worker execution is verified. Fresh R2 snapshots are used for 36 hours; stale/missing data falls back to the Worker live route, whose upstream body is capped at 12 MB.
 - Cloudflare hosting does not include local FastAPI/Ollama endpoints or the local PostgreSQL/Redis refresh worker. Unsupported resume formats may need pasted text; local AI compose/rewrite requires the loopback service and Ollama.
 - Cloudflare R2 Standard has a free allowance of 10 GB-month, 1 million Class A operations, 10 million Class B operations, and free egress. These are account-level quotas and can change; monitor existing account usage and do not enable a paid plan.

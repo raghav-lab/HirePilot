@@ -23,7 +23,7 @@ Checks use synthetic user/application data, mocked Gmail, public ATS GETs, and c
 
 ## GitHub and repository hygiene
 
-`gh` 2.95.0 is installed and authenticated as `raghav-lab`. The private repository `https://github.com/raghav-lab/HirePilot` exists, and initial commit `8282f83` is on remote `main`. The first workflow run, `52810883941`, remained **queued** through repeated checks; no GitHub CI pass/failure result is claimed. GitHub's public status page reported Actions operational at the last check, but that does not explain this run's queue delay.
+`gh` 2.95.0 is installed and authenticated as `raghav-lab`. The private repository `https://github.com/raghav-lab/HirePilot` is updated on remote `main`. Recent GitHub Actions runs remain **queued**, with no runner assigned; no hosted CI result is claimed. GitHub Status currently reports Actions operational, which does not establish the cause of the queue delay.
 
 The full local Git object database, including unreachable objects, and all current tracked and untracked repository files were scanned for common credential signatures and sensitive paths. No credential-pattern match or non-fixture sensitive path was found. The three dashboard screenshots were visually reviewed and contain synthetic UI data. `examples/contacts.csv` contains two addresses under the reserved `example.org` domain; current test addresses use reserved `.example` domains. The requested author email remains in Git metadata; older project notes repeated it in prose, but current documentation omits that email. Two pre-correction commits remain unreachable locally and are not part of pushed `main`.
 

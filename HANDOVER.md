@@ -4,7 +4,7 @@
 
 HirePilot is a dark browser dashboard with a local FastAPI companion, optional PostgreSQL/Redis discovery services, a controlled Chrome extension, and a separate Cloudflare Worker workspace. The public ATS catalog stays at 107 boards. The dashboard audit and synthetic extension flows are covered by local tests; live Google OAuth and all real email/application side effects remain untested by design.
 
-`main` is at `8282f83` on the private `raghav-lab/HirePilot` remote. Repo-local Git identity matches the requested identity. The initial push was authorized and completed. Its first Actions run remained queued through repeated checks, so no hosted CI result is claimed. Current deployment-preparation changes are local; commit and push them normally, then inspect the new Actions result. Do not force-push.
+`main` includes the deployment preparation on the private `raghav-lab/HirePilot` remote. Repo-local Git identity matches the requested identity. The deployment-preparation work was pushed normally. Recent Actions runs remain queued with no hosted CI result. Do not force-push.
 
 ## Recent deployment work
 
