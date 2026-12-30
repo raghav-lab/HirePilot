@@ -1,5 +1,5 @@
-const fs=require('fs'),assert=require('node:assert/strict')
-eval(fs.readFileSync('web/boards.js','utf8')+['core','discover','matching','outreach'].map(n=>fs.readFileSync('web/'+n+'.js','utf8').split('setInterval(')[0]).join('\n')+`
+const fs=require('fs'),assert=require('node:assert/strict'),document={addEventListener(){}}
+eval(fs.readFileSync('web/boards.js','utf8')+['core','discover','matching','outreach','studio'].map(n=>fs.readFileSync('web/'+n+'.js','utf8').split('setInterval(')[0]).join('\n')+`
  const db=empty()
  Object.assign(db.profile,{email:'me@example.org',name:'Test User',skills:'Java, SQL'})
  const rows=[['Total',[['Company Name','HR Name','HR Email ID'],['Acme','Recruiter','hr@acme.com'],['Other','Other','other@other.com'],['Test','Test','other@other.com'],['Acme','Second','jobs@acme.com']]]]
@@ -28,6 +28,13 @@ eval(fs.readFileSync('web/boards.js','utf8')+['core','discover','matching','outr
  await deliver(c.id,true)
  assert.equal(c.state,'Pending');assert.equal(calls,2)
  await assert.rejects(deliver(c.id,true))
+ c.state='Sent';c.draftURL=j.url
+ const follow={company:'acme',email:c.email,job:j.url,time:Date.now()-8*86400000,state:'Sent'}
+ db.outbox=[follow];el.f={dataset:{},elements:{body:{value:'Checking whether the role remains open.'}}}
+ await sendFollowup(0)
+ assert.equal(follow.followupState,'Sent');assert.equal(follow.reference,'ack');assert.equal(calls,3)
+ await assert.rejects(sendFollowup(0),/Check reply status/)
+ assert.equal(calls,3,'an uncertain or completed follow-up is not sent again')
  console.log('Outreach checks passed')
 })().catch(e=>{console.error(e);process.exitCode=1})
 `)

@@ -74,15 +74,25 @@ def board_url(provider, slug):
 def fetch_board(provider, slug, *, attempts=3, opener_factory=None, sleep=time.sleep):
     """Fetch a public board endpoint with bounded retries for transient GET failures."""
     url = board_url(provider, slug)
+    request = urllib.request.Request(url, headers={
+        "Accept": "application/json",
+        "User-Agent": "HirePilot/0.8 (+public ATS job discovery; no form submissions)",
+    })
     opener_factory = opener_factory or urllib.request.build_opener
     last_error = None
     for attempt in range(attempts):
         try:
             opener = opener_factory(_NoRedirect())
-            with opener.open(url, timeout=15) as response:
+            with opener.open(request, timeout=15) as response:
                 raw = response.read(15_000_001)
             if len(raw) > 15_000_000:
-                raise DiscoveryUnavailable("ATS board response exceeds size limit")
+                smaller_url = url.replace("includeCompensation=true", "includeCompensation=false")
+                if provider == "ashby" and smaller_url != url:
+                    smaller_request = urllib.request.Request(smaller_url, headers=request.headers)
+                    with opener.open(smaller_request, timeout=15) as response:
+                        raw = response.read(15_000_001)
+                if len(raw) > 15_000_000:
+                    raise DiscoveryUnavailable("ATS board response exceeds size limit")
             return json.loads(raw)
         except urllib.error.HTTPError as exc:
             last_error = exc

@@ -1,4 +1,4 @@
-const headers={'X-Content-Type-Options':'nosniff','Cache-Control':'no-store','Referrer-Policy':'no-referrer'}
+const headers={'X-Content-Type-Options':'nosniff','Cache-Control':'no-store','Referrer-Policy':'no-referrer','Cross-Origin-Opener-Policy':'same-origin-allow-popups'}
 async function boundedJson(req,maxBytes){
  const declared=req.headers.get('Content-Length')
  if(declared&&(!/^\d+$/.test(declared)||Number(declared)>maxBytes))throw Object.assign(Error(),{status:413})

@@ -38,6 +38,7 @@ async def protect(request,call_next):
   return JSONResponse({'error':'Local requests only'},403)
  r=await call_next(request)
  r.headers.update({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
+ 'Cross-Origin-Opener-Policy':'same-origin-allow-popups',
  'Content-Security-Policy':"default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; frame-src https://accounts.google.com; connect-src 'self' https://accounts.google.com https://www.googleapis.com https://gmail.googleapis.com https://api.lever.co https://boards-api.greenhouse.io https://api.ashbyhq.com; style-src 'self' 'unsafe-inline' https://accounts.google.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
  'Referrer-Policy':'no-referrer'})
  return r

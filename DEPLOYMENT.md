@@ -16,6 +16,10 @@ Open `http://127.0.0.1:9031`. The API is the only published port and is mapped t
 
 The first PostgreSQL volume initialization loads `storage/migrations/001_discovery.sql`. The API also applies numbered, idempotent migrations when `HIREPILOT_AUTO_MIGRATE=1`. Compose waits for PostgreSQL and Redis health before starting the API, then waits for API health and schema migration before starting the refresh worker.
 
+The worker reads the same 107-board catalog as the dashboard, queues a public GET refresh on startup, and repeats every 24 hours. It stores only public ATS snapshots in PostgreSQL and Redis. It continues with the dashboard closed while the host and Docker services stay running. Set `HIREPILOT_PUBLIC_REFRESH_SECONDS` on the worker to change the interval; values below 60 seconds are rejected.
+
+At the 30 December 2026 verification, all 107 snapshots were fresh and the store contained 7,181 normalized postings. `ashby/openai` exceeded the 15 MB cap with optional compensation included; the worker retried without that optional field, saved the snapshot, and the dashboard's `/api/jobs` path served the cached result with HTTP 200. Redis had no queued or pending refresh entries after the run.
+
 Useful operations:
 
 ```sh
@@ -38,7 +42,17 @@ The current Worker remains the hosted workspace deployment. Deploy only after th
 - GitHub production environment variables: `CLOUDFLARE_ACCOUNT_ID`, `D1_DATABASE_ID`, `D1_DATABASE_NAME`, `APP_ORIGIN`, and `GOOGLE_ID`.
 - GitHub production environment secrets: `CLOUDFLARE_API_TOKEN` and `GOOGLE_SECRET`.
 
-`wrangler.jsonc` in this workspace does not contain the account-specific D1 database ID, OAuth client, or production origin. The production workflow is manual and cannot be treated as deployment-ready until those values are configured in the target account. `Deploy.command` also requires an interactive Cloudflare login. The separate platform-host adapter in `hosting/service.mjs` supports R2 but is not the entry point selected by `wrangler.jsonc` or the GitHub deploy workflow. No production deployment was run as part of this work.
+`wrangler.jsonc` schedules an ATS snapshot refresh daily at 01:17 UTC. The current Cloudflare handler selects the eight non-global entries from the shared catalog; the local Compose worker covers all 107. The generated production config must bind D1 as `DB`; without that binding the scheduled handler returns without refreshing. This workspace does not contain the account-specific D1 database ID, OAuth client, or production origin. The production workflow is manual and cannot be treated as deployment-ready until those values are configured in the target account. `Deploy.command` also requires an interactive Cloudflare login. The separate platform-host adapter in `hosting/service.mjs` supports R2 but is not the entry point selected by `wrangler.jsonc` or the GitHub deploy workflow. No production deployment was run as part of this work.
+
+## Google OAuth setup
+
+Create or select a Google Cloud project, enable the Gmail API, configure the OAuth consent screen, and create a **Web application** OAuth client. Add the deployed `APP_ORIGIN` as an Authorized JavaScript origin and add `APP_ORIGIN/auth/callback` as an Authorized redirect URI. The app also needs the exact local origin when testing Gmail from the local dashboard. Add the account that will perform the credentialed test as a test user while the consent screen is in testing.
+
+Configure these scopes on the consent screen: `openid`, `email`, `https://www.googleapis.com/auth/gmail.send`, and `https://www.googleapis.com/auth/gmail.metadata`. HirePilot requests sending and metadata access separately, only when their features are opened. The browser asks for the OAuth client ID; the client secret must stay server-side. Put the client ID in the protected GitHub production environment as `GOOGLE_ID`, the secret as `GOOGLE_SECRET`, and use the same client ID in the dashboard Gmail setup. `hosting/accounts.mjs` uses that client for Google account login and the `/auth/callback` exchange.
+
+Google classifies `gmail.send` as sensitive and `gmail.metadata` as restricted. Verification may be required before the app can serve users beyond the configured test users; because the encrypted vault can store matched message-header metadata in D1, confirm Google's restricted-scope verification and security-assessment requirements before public use. Google production verification also requires an owned, verifiable domain and a public product homepage with privacy-policy and terms links. This repository does not yet include those public policy pages or a support address. Do not treat a shared `workers.dev` hostname as proof of domain ownership. Keep OAuth tokens out of the vault and repository.
+
+For the GitHub deploy workflow, scope `CLOUDFLARE_API_TOKEN` to the target account and existing Worker with Workers Editor access, plus D1 edit access for the workflow's remote schema command. This config uses `workers.dev` and does not modify DNS routes, so zone route permissions are unnecessary unless a custom domain is added later.
 
 The GitHub deploy workflow requires an explicit `workflow_dispatch` boolean and the `production` GitHub environment. It generates an ignored Wrangler config, performs a dry-run, applies the idempotent D1 schema, deploys the Worker, and updates the Google OAuth secret. Configure that environment’s protection rules and values before using it. Keep application/email integration secrets out of the repository and CI logs. The workflow only deploys the Cloudflare Worker; it does not start the optional PostgreSQL/Redis stack.
 

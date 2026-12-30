@@ -9,7 +9,9 @@ class API(unittest.TestCase):
   self.c=TestClient(app,base_url='http://'+HOST)
   self.h={'Origin':'http://'+HOST,'X-HirePilot':'1'}
  def test_dashboard(self):
-  self.assertIn('HirePilot',self.c.get('/').text)
+  response=self.c.get('/')
+  self.assertIn('HirePilot',response.text)
+  self.assertEqual(response.headers['cross-origin-opener-policy'],'same-origin-allow-popups')
   self.assertEqual(self.c.get('/server.py').status_code,404)
  def test_origin(self):
   self.assertEqual(self.c.post('/api/resume').status_code,403)

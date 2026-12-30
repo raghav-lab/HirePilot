@@ -19,7 +19,7 @@ from discovery import (
     board_url,
     fetch_board,
 )
-from worker import process_entry
+from worker import load_public_boards, maybe_schedule_refresh, process_entry
 
 
 class Response:
@@ -40,8 +40,10 @@ class Opener:
     def __init__(self, action):
         self.action = action
 
-    def open(self, _url, timeout):
+    def open(self, request, timeout):
         self.assert_timeout = timeout == 15
+        self.assert_accept = request.get_header("Accept") == "application/json"
+        self.user_agent = request.get_header("User-agent")
         result = self.action()
         if isinstance(result, Exception):
             raise result
@@ -116,9 +118,12 @@ class DiscoveryTests(unittest.TestCase):
     def test_fetch_retries_transient_get_error(self):
         actions = [urllib.error.URLError("fixture connection reset"), b'{"jobs":[]}']
         calls = []
+        openers = []
 
         def make_opener(_handler):
-            return Opener(lambda: actions.pop(0))
+            opener = Opener(lambda: actions.pop(0))
+            openers.append(opener)
+            return opener
 
         result = fetch_board(
             "greenhouse", "fixture-board", opener_factory=make_opener,
@@ -126,6 +131,30 @@ class DiscoveryTests(unittest.TestCase):
         )
         self.assertEqual(result, {"jobs": []})
         self.assertEqual(calls, ["retry"])
+        self.assertTrue(all(opener.assert_timeout and opener.assert_accept for opener in openers))
+        self.assertTrue(all("public ATS job discovery" in opener.user_agent for opener in openers))
+
+    def test_oversized_ashby_board_retries_without_optional_compensation(self):
+        urls = []
+        actions = [b" " * 15_000_001, b'{"jobs":[{"title":"Synthetic role"}]}' ]
+
+        class Capture:
+            def open(self, request, timeout):
+                self.timeout = timeout
+                urls.append(request.full_url)
+                self.accept = request.get_header("Accept")
+                self.user_agent = request.get_header("User-agent")
+                return Response(actions.pop(0))
+
+        opener = Capture()
+        result = fetch_board("ashby", "openai", opener_factory=lambda _handler: opener)
+        self.assertEqual(result, {"jobs": [{"title": "Synthetic role"}]})
+        self.assertEqual(len(urls), 2)
+        self.assertIn("includeCompensation=true", urls[0])
+        self.assertIn("includeCompensation=false", urls[1])
+        self.assertEqual(opener.timeout, 15)
+        self.assertEqual(opener.accept, "application/json")
+        self.assertIn("public ATS job discovery", opener.user_agent)
 
     def test_fetch_does_not_retry_unknown_board(self):
         calls = []
@@ -191,6 +220,30 @@ class DiscoveryTests(unittest.TestCase):
         fields = redis.entries[0][1]
         self.assertEqual(fields["attempt"], "0")
         self.assertEqual(len(fields["idempotency_key"]), 64)
+
+    def test_background_worker_schedules_the_shared_public_board_catalog_once_per_interval(self):
+        class ScheduleQueue:
+            def __init__(self):
+                self.items = set()
+
+            def enqueue(self, provider, slug):
+                identity = (provider, slug)
+                if identity in self.items:
+                    return False
+                self.items.add(identity)
+                return True
+
+        boards = load_public_boards()
+        self.assertEqual(len(boards), 107)
+        self.assertEqual(len(set(boards)), len(boards))
+        self.assertTrue(all(provider in {"lever", "greenhouse", "ashby"} for provider, _slug in boards))
+        queue = ScheduleQueue()
+        next_run, queued = maybe_schedule_refresh(queue, boards, now=99, next_refresh=100, interval=86400)
+        self.assertEqual((next_run, queued), (100, 0))
+        next_run, queued = maybe_schedule_refresh(queue, boards, now=100, next_refresh=100, interval=86400)
+        self.assertEqual((next_run, queued), (86500, 107))
+        later, queued = maybe_schedule_refresh(queue, boards, now=86499, next_refresh=next_run, interval=86400)
+        self.assertEqual((later, queued), (86500, 0))
 
     def test_worker_retries_then_dead_letters_without_duplicate_dispatch(self):
         class FailedService:

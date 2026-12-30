@@ -1,6 +1,8 @@
 """Background worker for retryable, read-only ATS board refresh jobs."""
 import logging
+import json
 import os
+from pathlib import Path
 import signal
 import threading
 import time
@@ -15,6 +17,43 @@ stopping = threading.Event()
 
 def stop(*_args):
     stopping.set()
+
+
+def load_public_boards(path=None):
+    """Read the checked-in browser catalog so scheduled refreshes use the same sources."""
+    path = Path(path) if path else Path(__file__).with_name("web") / "boards.js"
+    source = path.read_text(encoding="utf-8")
+    prefix = "globalThis.HirePilotBoards=Object.freeze("
+    suffix = "].map(Object.freeze))"
+    start = source.index(prefix) + len(prefix)
+    end = source.rindex(suffix) + 1
+    rows = json.loads(source[start:end])
+    boards, seen = [], set()
+    for row in rows:
+        provider, slug = row.get("provider"), row.get("slug")
+        if not provider or not slug:
+            continue
+        identity = (provider, slug)
+        if identity not in seen:
+            boards.append(identity)
+            seen.add(identity)
+    return boards
+
+
+def enqueue_public_boards(queue, boards):
+    queued = 0
+    for provider, slug in boards:
+        try:
+            queued += bool(queue.enqueue(provider, slug))
+        except Exception as exc:
+            LOGGER.warning("Could not schedule public board refresh (%s)", type(exc).__name__)
+    return queued
+
+
+def maybe_schedule_refresh(queue, boards, now, next_refresh, interval):
+    if now < next_refresh:
+        return next_refresh, 0
+    return now + interval, enqueue_public_boards(queue, boards)
 
 
 def process_entry(queue, service, entry_id, fields, delay=time.sleep):
@@ -38,7 +77,7 @@ def process_entry(queue, service, entry_id, fields, delay=time.sleep):
             attempt = max(0, int(fields.get("attempt", "0")))
         except (TypeError, ValueError):
             attempt = 0
-        LOGGER.warning("Board refresh failed (%s), attempt %s", type(exc).__name__, attempt + 1)
+        LOGGER.warning("Public board refresh failed for %s/%s (%s), attempt %s", provider, slug, type(exc).__name__, attempt + 1)
         if attempt < 3:
             delay(min(0.25 * (2 ** attempt), 2.0))
             try:
@@ -67,8 +106,18 @@ def run():
         queue = service.queue
         queue.ensure_group()
         consumer = "worker-" + uuid.uuid4().hex[:12]
+        interval = int(os.getenv("HIREPILOT_PUBLIC_REFRESH_SECONDS", "86400"))
+        if interval < 60:
+            raise RuntimeError("HIREPILOT_PUBLIC_REFRESH_SECONDS must be at least 60")
+        boards = load_public_boards()
+        next_refresh = time.monotonic()
+        LOGGER.info("Scheduled public board refresh enabled (%s boards, every %s seconds)", len(boards), interval)
         next_prune = time.monotonic() + 30
         while not stopping.is_set():
+            now = time.monotonic()
+            next_refresh, queued = maybe_schedule_refresh(queue, boards, now, next_refresh, interval)
+            if queued:
+                LOGGER.info("Queued %s public board refreshes", queued)
             if service.pg and time.monotonic() >= next_prune:
                 try:
                     service.pg.prune()

@@ -4,6 +4,7 @@ const service=(await import(pathToFileURL(process.argv[2]))).default
 const request=(path,options)=>service.fetch(new Request('https://localhost'+path,options))
 const query=(provider,slug)=>request('/api/jobs',{method:'POST',headers:{'X-HirePilot':'1'},body:JSON.stringify({provider,slug})})
 assert.match(await (await request('/')).text(),/dashboard.js/)
+assert.equal((await request('/')).headers.get('cross-origin-opener-policy'),'same-origin-allow-popups')
 assert.match((await request('/pdf.worker.min.mjs')).headers.get('content-type'),/javascript/)
 assert.equal((await request('/api/jobs')).status,403)
 assert.equal((await request('/api/jobs',{method:'POST',headers:{'X-HirePilot':'1'},body:JSON.stringify({provider:'lever',slug:'test',extra:'x'.repeat(8192)})})).status,413)

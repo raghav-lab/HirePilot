@@ -60,6 +60,7 @@ services:
     environment:
       <<: *hirepilot-runtime
       HIREPILOT_AUTO_MIGRATE: "0"
+      HIREPILOT_PUBLIC_REFRESH_SECONDS: "86400"
     depends_on:
       app:
         condition: service_healthy

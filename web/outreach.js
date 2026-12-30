@@ -63,7 +63,17 @@ function person(id){
  }
  if(c.state==='Opted out'&&x.state!==c.state)throw Error('This address is suppressed.')
  if(x.state==='Opted out')(db.blocked??=[]).push(c.email)
- if(c.state!==x.state)c.date=today()
+ if(c.state!==x.state){
+  c.date=today()
+  const linked=(db.outbox||[]).filter(r=>r.email===c.email&&employer(r.company)===employer(c.company)&&(!c.draftURL||r.job===c.draftURL))
+  if(x.state==='Sent'){
+   const pending=linked.filter(r=>r.state==='Pending').sort((a,b)=>b.time-a.time)[0]
+   if(pending)pending.state='Sent'
+  }
+  if(x.state==='Replied')for(const message of linked.filter(r=>r.state==='Sent')){
+   message.state='Replied';message.replyAt=Date.now()
+  }
+ }
  Object.assign(c,{state:x.state,name:x.name,notes:x.notes});finish()
  })
 }

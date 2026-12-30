@@ -26,7 +26,7 @@ In Automation, version 0.8.0 shows **Pair for 2 hours**. Confirm only synthetic 
 
 ## Production readiness work
 
-The local service can run with an in-process job cache, or use the optional PostgreSQL and Redis stack with `docker compose up --build`. The stack is loopback-only and persists only public ATS posting data. See [ARCHITECTURE.md](ARCHITECTURE.md), [DEPLOYMENT.md](DEPLOYMENT.md), [BENCHMARKS.md](BENCHMARKS.md), [TEST-REPORT.md](TEST-REPORT.md), [SECURITY-PRIVACY.md](SECURITY-PRIVACY.md), and [INTERVIEW-PREP.md](INTERVIEW-PREP.md) for storage boundaries, measured local results, verification limits and design notes.
+The local service can run with an in-process job cache, or use the optional PostgreSQL and Redis stack with `docker compose up --build`. The stack is loopback-only and persists only public ATS posting data. Its background worker refreshes the 107 configured public boards every 24 hours while the host and Docker services are running, even when the dashboard is closed. See [ARCHITECTURE.md](ARCHITECTURE.md), [DEPLOYMENT.md](DEPLOYMENT.md), [BENCHMARKS.md](BENCHMARKS.md), [TEST-REPORT.md](TEST-REPORT.md), [SECURITY-PRIVACY.md](SECURITY-PRIVACY.md), and [INTERVIEW-PREP.md](INTERVIEW-PREP.md) for storage boundaries, measured local results, verification limits and design notes.
 
 Run `npm run verify:boards` to check configured public ATS listing APIs. Add `-- --update` to save the checked date and observed listing counts in `web/boards.js`. This check reads job-board APIs and never opens an application form.
 

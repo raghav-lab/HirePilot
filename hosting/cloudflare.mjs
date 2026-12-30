@@ -86,6 +86,7 @@ export default {scheduled(event,env,ctx){ctx.waitUntil(refresh(env))},async fetc
  if(path.startsWith('/api/'))return new Response(null,{status:404})
  const a=await env.ASSETS.fetch(req)
  const r=new Response(a.body,a)
+ r.headers.set('Cross-Origin-Opener-Policy','same-origin-allow-popups')
  r.headers.set('Content-Security-Policy',"default-src 'self'; worker-src 'self' blob:; script-src 'self' https://accounts.google.com/gsi/client; frame-src https://accounts.google.com; connect-src 'self' https://accounts.google.com https://www.googleapis.com https://gmail.googleapis.com https://api.lever.co https://boards-api.greenhouse.io https://api.ashbyhq.com; style-src 'self' 'unsafe-inline' https://accounts.google.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
  for(const [k,v] of Object.entries(headers))r.headers.set(k,v)
  return r

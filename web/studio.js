@@ -38,7 +38,7 @@ function threadSignal(messages,mail){
  return last?{last,interview}:null
 }
 async function checkReplies(){
- if(!activeMailbox('metadata'))throw Error('Connect read-only email sync first.')
+ if(!activeMailbox('metadata'))return gmailSetup(true)
  const mailbox=connected,session=connected.metadata,rows=(db.outbox||[]).filter(x=>x.thread&&x.state==='Sent')
  let failed=0,count=0
  for(const r of rows.sort((a,b)=>(a.checked||0)-(b.checked||0)).slice(0,25)){
@@ -127,6 +127,9 @@ document.addEventListener('click',async e=>{
  if(a==='mailRead')gmailSetup(true)
  if(a==='mailSync')await syncApplicationMail()
  if(a==='replies')await checkReplies()
+ if(a==='followSend')await sendFollowup(+id)
+ if(a==='followSent')updateFollowup(+id,true)
+ if(a==='followClear')updateFollowup(+id,false)
  if(a==='studio'&&j)openStudio(j)
  if(a==='resumeText')download('resume.txt',form.elements.resumeDraft.value)
  if(a==='printCV'){
@@ -152,7 +155,8 @@ document.addEventListener('click',async e=>{
  finally{if(['compose','rewrite'].includes(a))b.disabled=false}
 })
 function followTarget(r,d,now=Date.now()){
- if(!r||r.state!=='Sent'||!r.thread||r.followDraft||r.replyAt||now-r.time<7*86400000||now-r.time>30*86400000||!r.checked||now-r.checked>3600000)return
+ if(!r||r.state!=='Sent'||r.followDraft||r.replyAt||now-r.time<7*86400000||now-r.time>30*86400000)return
+ if(r.thread&&(!r.checked||now-r.checked>3600000))return
  const c=d.contacts.find(x=>x.email===r.email),j=d.jobs.find(x=>x.url===r.job)
  if(!c||c.state!=='Sent'||!j||r.company!==employer(j.company)||employer(c.company)!==r.company||contactGate({...c,state:'New'},d)||jobGate(j,d.profile))return
  return {c,j}
@@ -161,11 +165,43 @@ function followDraft(i){
  const r=db.outbox[i],target=followTarget(r,db)
  if(!target)throw Error('Check reply status and eligibility again.')
  const {c,j}=target
- modal('Follow up with '+c.company,'<p>'+esc(c.email)+' · '+esc(j.role)+'</p><p>Verify the opening is current and no reply or opt-out has arrived. This opens a draft in your email app.</p>'+field('body','Follow-up','Hello '+(c.name||'Hiring team')+',\n\nI wanted to follow up on my message about the '+j.role+' position at '+j.company+'. Is the team still considering applicants for this role?\n\nThank you,\n'+db.profile.name,'area','required maxlength=1200'),'Open mail draft',async x=>{
+ modal('Follow up with '+c.company,'<p>'+esc(c.email)+' · '+esc(j.role)+'</p><p>Verify the opening is current and no reply or opt-out has arrived. You can open a mail-app draft or send once through an active Gmail connection.</p>'+field('body','Follow-up','Hello '+(c.name||'Hiring team')+',\n\nI wanted to follow up on my message about the '+j.role+' position at '+j.company+'. Is the team still considering applicants for this role?\n\nThank you,\n'+db.profile.name,'area','required maxlength=1200')+'<div class="row wrap">'+(activeMailbox('send')?btn('followSend:'+i,'Send via Gmail','Send','main'):btn('google','Connect Gmail','Mail'))+'</div><small>When a mail-app draft opens, confirm here only after sending it. Check Gmail Sent before clearing an uncertain send.</small>','Open mail draft',async x=>{
  if(!followTarget(r,db)||syncError)throw Error('Refresh reply status before drafting.')
- r.followDraft=Date.now();persist();await saveQueue
+ r.followDraft=Date.now();r.followupState='Draft opened';persist();await saveQueue
  if(syncError)throw Error('Save failed. Check the workspace.')
  closeBox();batchProgress()
  location.href='mailto:'+encodeURIComponent(c.email).replace('%40','@')+'?subject='+encodeURIComponent(('Following up on '+j.role).replace(/[\r\n]/g,''))+'&body='+encodeURIComponent(x.body)
  })
+}
+async function sendFollowup(i){
+ if(!key||mailBusy||syncError)throw Error('Unlock your workspace and resolve pending saves first.')
+ const r=db.outbox[i],target=followTarget(r,db)
+ if(!target)throw Error('Check reply status and eligibility again.')
+ if(!activeMailbox('send'))return gmailSetup(false)
+ const {c,j}=target,form=$('f'),body=String(form?.elements.body?.value||'').trim()
+ if(!body||body.length>1200)throw Error('Review the follow-up text first.')
+ if(!confirm('Send one follow-up from '+connected.email+' to '+c.email+' for '+j.role+' at '+j.company+'?'))return
+ const mailbox=connected,access=connected.send
+ mailBusy=true
+ try{
+  r.followDraft=Date.now();r.followupState='Pending';persist();await saveQueue
+  if(syncError||!key||connected!==mailbox||connected.send!==access)throw Error()
+  if(c.state!=='Sent'||contactGate({...c,state:'New'},db)||jobGate(j,db.profile)||employer(j.company)!==r.company)throw Error()
+  const subject=('Following up on '+j.role+' at '+j.company).replace(/[\r\n]/g,'')
+  const response=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send',{method:'POST',credentials:'omit',redirect:'error',headers:{Authorization:'Bearer '+access.token,'Content-Type':'application/json'},body:JSON.stringify({raw:rawMail(mailbox.email,c.email,subject,body)}),signal:AbortSignal.timeout(30000)})
+  const answer=await response.json()
+  if(!response.ok||!answer.id)throw Error()
+  r.followupState='Sent';r.followupSent=Date.now();r.thread=answer.threadId||r.thread||'';r.reference=answer.id;r.method='Gmail';r.checked=0
+  persist();closeBox();render();toast('Gmail accepted one follow-up.')
+ }catch{
+  persist();throw Error('No confirmed follow-up. Check Gmail Sent before retrying.')
+ }finally{mailBusy=false}
+}
+function updateFollowup(i,sent){
+ const r=db.outbox[i]
+ if(!r?.followDraft||!['Draft opened','Pending'].includes(r.followupState))return
+ if(sent){r.followupState='Sent';r.followupSent=Date.now()}
+ else if(!confirm('Clear this follow-up only after confirming in your mail app that it was not sent?'))return
+ else{delete r.followDraft;delete r.followupState}
+ persist();batchProgress();toast(sent?'Follow-up marked sent.':'Unsent follow-up cleared.')
 }
