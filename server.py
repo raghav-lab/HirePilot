@@ -13,7 +13,8 @@ from discovery import DiscoveryService, InvalidBoard, RateLimited, fetch_board, 
 
 HOST=os.getenv('HIREPILOT_ALLOWED_HOST','127.0.0.1:9031')
 HOST_BIND=os.getenv('HIREPILOT_BIND_HOST','127.0.0.1')
-PORT=int(os.getenv('HIREPILOT_PORT','9031'))
+PORT=int(os.getenv('PORT',os.getenv('HIREPILOT_PORT','9031')))
+ALLOWED_ORIGIN=os.getenv('HIREPILOT_ALLOWED_ORIGIN','http://'+HOST).rstrip('/')
 app=FastAPI(openapi_url=None,docs_url=None,redoc_url=None)
 discovery=DiscoveryService()
 class Direct(urllib.request.HTTPRedirectHandler):
@@ -34,7 +35,7 @@ def board_url(provider,slug):
 async def protect(request,call_next):
  h=request.headers
  if h.get('host')!=HOST or (request.method!='GET' and
-  (h.get('origin')!='http://'+HOST or h.get('x-hirepilot')!='1')):
+  (h.get('origin')!=ALLOWED_ORIGIN or h.get('x-hirepilot')!='1')):
   return JSONResponse({'error':'Local requests only'},403)
  r=await call_next(request)
  r.headers.update({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
@@ -42,6 +43,12 @@ async def protect(request,call_next):
  'Content-Security-Policy':"default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; frame-src https://accounts.google.com; connect-src 'self' https://accounts.google.com https://www.googleapis.com https://gmail.googleapis.com https://api.lever.co https://boards-api.greenhouse.io https://api.ashbyhq.com; style-src 'self' 'unsafe-inline' https://accounts.google.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
  'Referrer-Policy':'no-referrer'})
  return r
+
+@app.get('/healthz')
+async def healthz():
+ if not await run_in_threadpool(discovery.health):
+  return JSONResponse({'status':'unavailable'},status_code=503)
+ return JSONResponse({'status':'ok'})
 
 def parse(kind,data):
  if kind in ('polish','draft'):

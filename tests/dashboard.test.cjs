@@ -117,7 +117,7 @@ test('contact import, manual contact editing, opt-out, and Gmail setup stay in t
  d.querySelector('[data-a=close]').click()
  d.querySelector('[data-a=person]').click();await until(()=>d.querySelector('#box[open] [name=email]'))
  const add=d.querySelector('#box form')
- add.elements.company.value='Acme Labs';add.elements.email.value='recruiting@acmelabs.com';add.elements.name.value='Synthetic Recruiter'
+ add.elements.company.value='Acme Labs';add.elements.email.value='recruiting@acmelabs.example';add.elements.name.value='Synthetic Recruiter'
  add.requestSubmit();await until(()=>d.querySelector('#contacts').textContent.includes('Acme Labs'))
  const contact=d.querySelector('#contacts [data-a^="person:"]');assert.ok(contact)
  contact.click();await until(()=>d.querySelector('#box[open] [name=state]'))
@@ -325,26 +325,26 @@ test('personalized outreach is editable, manual sent and reply states update tra
  d.querySelector('nav [data-a="go:6"]').click();await until(()=>d.querySelector('#profile'))
  const profile=d.querySelector('#profile');profile.elements.roles.value='Software Engineer';profile.elements.locations.value='Pune, India';profile.elements.skills.value='Java, Python';profile.elements.intro.value='Built a Java service with measurable latency improvements.';profile.requestSubmit();await until(()=>d.querySelector('.pilot'))
  d.querySelector('nav [data-a="go:1"]').click();d.querySelector('[data-a=job]').click();await until(()=>d.querySelector('#box[open] [name=company]'))
- const job=d.querySelector('#box form');job.elements.company.value='Example Labs';job.elements.role.value='Software Engineer';job.elements.location.value='Pune';job.elements.url.value='https://examplelabs.com/jobs/software-engineer';job.elements.desc.value='Build Java and Python services.';job.requestSubmit();await until(()=>d.querySelector('#list').textContent.includes('Example Labs'))
+ const job=d.querySelector('#box form');job.elements.company.value='Example Labs';job.elements.role.value='Software Engineer';job.elements.location.value='Pune';job.elements.url.value='https://examplelabs.example/jobs/software-engineer';job.elements.desc.value='Build Java and Python services.';job.requestSubmit();await until(()=>d.querySelector('#list').textContent.includes('Example Labs'))
  d.querySelector('nav [data-a="go:4"]').click();d.querySelector('[data-a=person]').click();await until(()=>d.querySelector('#box[open] [name=email]'))
- const contact=d.querySelector('#box form');contact.elements.company.value='Example Labs';contact.elements.email.value='recruiting@examplelabs.com';contact.elements.name.value='Synthetic Recruiter';contact.requestSubmit();await until(()=>d.querySelector('#contacts').textContent.includes('Example Labs'))
+ const contact=d.querySelector('#box form');contact.elements.company.value='Example Labs';contact.elements.email.value='recruiting@examplelabs.example';contact.elements.name.value='Synthetic Recruiter';contact.requestSubmit();await until(()=>d.querySelector('#contacts').textContent.includes('Example Labs'))
  d.querySelector('nav [data-a="go:5"]').click();await until(()=>d.querySelector('#contacts [data-a^="draft:"]'))
  d.querySelector('#contacts [data-a^="draft:"]').click();await until(()=>d.querySelector('#box[open] #letter'))
  const body=d.querySelector('#letter').textContent
- assert.match(body,/Synthetic Recruiter/);assert.match(body,/Java/);assert.match(body,/latency improvements/);assert.match(body,/examplelabs\.com\/jobs/)
+ assert.match(body,/Synthetic Recruiter/);assert.match(body,/Java/);assert.match(body,/latency improvements/);assert.match(body,/examplelabs\.example\/jobs/)
  d.querySelector('#box [name=note]').value='I shipped the verified project listed in my profile.';d.querySelector('#box [name=note]').dispatchEvent(new w.Event('input'))
  assert.match(d.querySelector('#letter').textContent,/I shipped the verified project/)
  assert.equal((w.inspectDB().outbox||[]).length,0,'draft generation did not send or queue an email')
  d.querySelector('#box form').requestSubmit();await until(()=>!d.querySelector('#box').open)
  assert.equal(w.inspectDB().contacts[0].state,'Draft')
- const sent={company:'example labs',email:'recruiting@examplelabs.com',job:'https://examplelabs.com/jobs/software-engineer',time:Date.now()-8*86400000,method:'Mail app',state:'Pending'}
+ const sent={company:'example labs',email:'recruiting@examplelabs.example',job:'https://examplelabs.example/jobs/software-engineer',time:Date.now()-8*86400000,method:'Mail app',state:'Pending'}
  w.inspectDB().outbox=[sent]
  d.querySelector('#contacts [data-a^="person:"]').click();await until(()=>d.querySelector('#box[open] [name=state]'))
  d.querySelector('#box [name=state]').value='Sent';d.querySelector('#box form').requestSubmit();await until(()=>!d.querySelector('#box').open)
  assert.equal(sent.state,'Sent');assert.ok(w.followAudit(sent),'manually confirmed mailto messages can be followed up')
  w.setTestConnection({email:'qa@example.org',send:{token:'synthetic-send-token',until:Date.now()+600000}})
  let gmailSends=0
- w.fetch=async(url,options)=>{assert.equal(String(url),'https://gmail.googleapis.com/gmail/v1/users/me/messages/send');assert.equal(options.method,'POST');assert.equal(options.credentials,'omit');assert.ok(Buffer.from(JSON.parse(options.body).raw,'base64url').toString().includes('To: recruiting@examplelabs.com'));gmailSends++;return {ok:true,json:async()=>({id:'synthetic-gmail-message',threadId:'synthetic-gmail-thread'})}}
+ w.fetch=async(url,options)=>{assert.equal(String(url),'https://gmail.googleapis.com/gmail/v1/users/me/messages/send');assert.equal(options.method,'POST');assert.equal(options.credentials,'omit');assert.ok(Buffer.from(JSON.parse(options.body).raw,'base64url').toString().includes('To: recruiting@examplelabs.example'));gmailSends++;return {ok:true,json:async()=>({id:'synthetic-gmail-message',threadId:'synthetic-gmail-thread'})}}
  w.confirm=()=>true
  d.querySelector('nav [data-a="go:8"]').click();await until(()=>d.querySelector('[data-a^="followDraft:"]'))
  d.querySelector('[data-a^="followDraft:"]').click();await until(()=>d.querySelector('#box[open]').textContent.includes('Follow up with Example Labs'))

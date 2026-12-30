@@ -16,10 +16,11 @@ from discovery import (
     RateLimiter,
     RedisBoardQueue,
     _job_rows,
+    _MemoryCache,
     board_url,
     fetch_board,
 )
-from worker import load_public_boards, maybe_schedule_refresh, process_entry
+from worker import load_public_boards, maybe_schedule_refresh, process_entry, refresh_once
 
 
 class Response:
@@ -96,6 +97,56 @@ class QueueActions:
 
 
 class DiscoveryTests(unittest.TestCase):
+    def test_memory_cache_respects_entry_budget(self):
+        cache = _MemoryCache(max_entries=2, max_entry_bytes=12)
+        now = time.time()
+        cache.set("small", {"payload": {"id": "ok"}, "fetched_at": now, "expires_at": now + 300})
+        cache.set("large", {"payload": {"text": "x" * 100}, "fetched_at": now, "expires_at": now + 300})
+        self.assertIsNotNone(cache.get("small", now))
+        self.assertIsNone(cache.get("large", now))
+
+    def test_redis_board_cache_can_be_disabled_without_disabling_rate_limit_redis(self):
+        class Redis:
+            def __init__(self):
+                self.calls = []
+            def get(self, key):
+                self.calls.append(("get", key))
+                return None
+            def setex(self, *args):
+                self.calls.append(("setex", args[0]))
+        service = object.__new__(DiscoveryService)
+        service.redis = Redis()
+        service.redis_board_cache = False
+        self.assertIsNone(service._redis_read("lever", "fixture"))
+        service._redis_write("lever", "fixture", {"payload": [], "fetched_at": 1, "expires_at": 2})
+        self.assertEqual(service.redis.calls, [])
+
+    def test_one_off_refresh_retries_failures_and_prunes_old_snapshots(self):
+        class Store:
+            def __init__(self):
+                self.pruned = 0
+            def prune(self):
+                self.pruned += 1
+        class Service:
+            def __init__(self):
+                self.pg = Store()
+                self.calls = {}
+            def refresh(self, provider, slug):
+                key = (provider, slug)
+                self.calls[key] = self.calls.get(key, 0) + 1
+                if key == ("ashby", "retry") and self.calls[key] == 1:
+                    raise TimeoutError("synthetic upstream timeout")
+                if key == ("lever", "failed"):
+                    raise TimeoutError("synthetic upstream timeout")
+        service = Service()
+        delays = []
+        result = refresh_once(service, [("ashby", "retry"), ("lever", "failed")], delay=delays.append, attempts=2)
+        self.assertEqual(result, {"catalog": 2, "refreshed": 1, "failed": 1, "cleanup_failed": False})
+        self.assertEqual(service.calls[("ashby", "retry")], 2)
+        self.assertEqual(service.calls[("lever", "failed")], 2)
+        self.assertEqual(service.pg.pruned, 1)
+        self.assertEqual(delays, [1.0, 1.0])
+
     def test_test_fixture_is_loopback_only_and_explicit(self):
         with patch.dict(os.environ, {
             "HIREPILOT_ENABLE_TEST_ATS": "1",

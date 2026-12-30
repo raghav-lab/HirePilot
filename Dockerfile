@@ -24,5 +24,5 @@ COPY --from=frontend /build/web ./web
 USER 10001:10001
 EXPOSE 9031
 HEALTHCHECK --interval=30s --timeout=3s --start-period=15s --retries=3 \
-  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9031/', timeout=2).read(1)" || exit 1
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9031/healthz', timeout=3).read()" || exit 1
 CMD ["python", "server.py"]

@@ -1,47 +1,51 @@
-# HirePilot engineering handover
-
-## Production-readiness additions | 30 December 2026
-
-`discovery.py` adds optional PostgreSQL and Redis infrastructure for the FastAPI local/self-hosted discovery path. PostgreSQL stores public board snapshots and normalized job metadata only. Redis supplies the short cache, shared rate limiter and read-only board-refresh stream. `worker.py` now queues all 107 configured public ATS boards on startup and every 24 hours; it has no submit or mail-sending route. Local mode still works without either service. Hosted D1/R2 handlers stream and cap JSON request bodies instead of relying only on `Content-Length`; account deletion is covered by synthetic tests.
-
-The stack is defined in `Dockerfile` and `compose.yaml`; only `127.0.0.1:9031` is published. Numbered SQL migrations under `storage/migrations/` are applied at initial PostgreSQL volume creation and by the API’s migration runner. `tests/load/` is a Locust benchmark with a loopback-only synthetic ATS fixture. See `ARCHITECTURE.md`, `DEPLOYMENT.md`, `BENCHMARKS.md` and `TEST-REPORT.md` for details and evidence.
-
-The latest Compose-backed Python suite passed all 27 tests with PostgreSQL 17 and Redis 7.4 enabled, with zero skipped. It exercises migrations, concurrent snapshot replacement, Redis cache hits, rate-limit concurrency, stream reclaim, retry recovery, dead lettering, and the oversized Ashby fallback. The full Docker stack builds and starts; app, database, Redis and worker health checks passed. GitHub Actions is configured for the same services, a synthetic load smoke test, security audits and image build; the workflow itself has not run from this workspace. Cloudflare production D1/OAuth credentials are absent, and no deploy was run.
+# HirePilot engineering handover | 31 December 2026
 
 ## Current state
 
-This workspace was exported from a private hosted project. Local source changes do not update that hosted project. The original export had no Git history, deployment credentials or live database. A local history now exists on `main`; its reachable commits use Raghav Chauhan <chauhanraghav215@gmail.com>, and the repository-local Git identity is configured to match. No remote is configured. Two unreachable pre-correction commit objects remain local and will not be included in a normal push.
+HirePilot is a dark browser dashboard with a local FastAPI companion, optional PostgreSQL/Redis discovery services, a controlled Chrome extension, and a separate Cloudflare Worker workspace. The public ATS catalog stays at 107 boards. The dashboard audit and synthetic extension flows are covered by local tests; live Google OAuth and all real email/application side effects remain untested by design.
 
-The earlier Chrome report showed a batch rejected before dispatch; it did not establish a Hevo Data submission. Extension 0.8.0 adds a read-only form preview and retains pairing expiry checks. The local Chrome fixture run verifies the synthetic submission path. Live employer preview is separate and never fills or submits. Check existing records before any real retry.
+`main` is at `8282f83` on the private `raghav-lab/HirePilot` remote. Repo-local Git identity matches the requested identity. The initial push was authorized and completed. Its first Actions run remained queued through repeated checks, so no hosted CI result is claimed. Current deployment-preparation changes are local; commit and push them normally, then inspect the new Actions result. Do not force-push.
 
-An isolated Chrome for Testing 159.0.8154.112 run passes against a local dashboard bridge and a controlled Lever-shaped HTTPS form. It covers rejection before pairing, synthetic profile pairing, a PDF attachment, one receipt, duplicate prevention and a request interceptor that permits only the local fixtures. It does not test the user’s everyday Chrome profile. `npm run test:chrome:preview-live -- /path/to/Chrome-for-Testing` separately exercises preview code on public employer pages with non-GET requests blocked and a submit-event guard. Two ION 2027 India graduate postings exposed 35 visible controls each; the initial view included five application-like fields plus CAPTCHA and declarations. [Software Developer](https://jobs.lever.co/ion/6f66cbb4-c882-4234-b84e-68baea56e1ea/apply) and [Technical Product Analyst](https://jobs.lever.co/ion/83539ab9-431f-43e3-9179-f891eeb16db9/apply). AiPrise exposed no visible form in Chrome, and Stripe resolved to a general role search page. No profile was supplied or form submitted.
+## Recent deployment work
 
-Discovery uses 107 public Lever, Greenhouse and Ashby board entries. The 30 December read-only live API check confirmed 107/107 endpoints with open roles and 7,185 listings at that check. The catalog is sufficient for the current release; work is focused on user workflows rather than adding more boards. The Compose worker queued the full catalog on startup and repeats every 24 hours while services run. A live PostgreSQL check found all 107 snapshots fresh and 7,181 normalized listings. The oversized `ashby/openai` response succeeded after retrying without optional compensation fields, and `/api/jobs` served its cached fallback with HTTP 200. Redis queue and pending counts were zero after the pass. The Cloudflare Worker is now configured with five daily shards and a mock test attempts all 107 entries. Its account and D1 binding are unavailable here; the 12 MB Worker body limit and 1.5 MB D1 cache threshold still exclude the known 14.4 MB Ashby response.
+- FastAPI accepts a configured HTTPS origin for production while retaining loopback defaults. `/healthz` returns 503 when configured PostgreSQL or Redis is unavailable. Compose and Docker health checks use this endpoint.
+- PostgreSQL pool max, process-cache entry count, and cache entry byte limit are configurable. Redis board snapshot caching can be disabled while retaining Redis-backed rate limiting/queue services.
+- `worker.py --once` refreshes the full board catalog, retries failed boards a bounded number of times, prunes expired snapshots, and returns failure if a board or cleanup failed. `scripts/migrate.py` is the Heroku release migration command.
+- Heroku files include `.python-version`, `Procfile`, persistence requirements, `.env.example`, and a manually dispatched deploy workflow with a false-by-default input, pre-deploy backup, health check, user-set active-credit gate, and app-release rollback. It does not provision services or activate charges.
+- Cloudflare Workers no longer spend all Cron Trigger slots refreshing board data. A scheduled GitHub Actions workflow is inert until the owner explicitly sets `ENABLE_CLOUDFLARE_REFRESH=yes`; when enabled, it fetches all 107 boards and uploads private R2 board objects plus per-board freshness sidecars. The Worker streams fresh R2 bodies, so large snapshots need neither Worker JSON parsing nor storage in a D1 row. Failed source fetches preserve the prior object. Local mock coverage passed; no Cloudflare account or upload was used.
 
-Recruitment email synchronization requests Gmail metadata only. It fetches recent inbox message IDs and From, Subject and Date headers for local matching suggestions. Suggestions require human review and do not change application stages. The Gmail flow is mocked in tests; no real mailbox was read in this handover.
+Heroku's planned one-web-process architecture is Eco dyno pool ($5/month, 1,000 shared hours), Essential-0 Postgres ($5/month, 1 GB, 20 connections), and Mini Key-Value Store ($3/month, 25 MB): total $13/month before credits. The Student offer is at most $13/month for 24 months after account activation; it provides no budget headroom. Heroku Scheduler is best effort and its one-off dynos consume the Eco hours. Redis board caching is disabled on this plan; PostgreSQL keeps complete snapshots. Do not activate this stack until the credit is visibly active and the user accepts the billing setup.
 
-## Workflow and code map
+The Cloudflare Free alternative uses Worker + D1 + Standard R2 and GitHub Actions. Current R2 free allowance is 10 GB-month, 1 million Class A operations, 10 million Class B operations, and free egress. Actual account usage and scheduled execution still need a live check. GitHub Free private Actions include $12 monthly compute; usage beyond the included amount is blocked without a valid payment method, while a payment method can allow billable overage. Do not enable paid resources.
 
-| Area | Entry points | Current behavior |
+## Tests and safety boundary
+
+`bash Verify.command` passed on 31 December 2026. It built the React overview, audited Node dependencies with zero reported vulnerabilities, passed npm checks, ran Python unittest discovery (36 tests, 2 optional service skips), and checked the generated Worker. A separate Python 3.13 test container connected to the active PostgreSQL 17 and Redis 7.4 Compose services with `HP_TEST_DATABASE_URL` and `HP_TEST_REDIS_URL`; all 36 tests passed with zero skips. The final local dependency audit also reported no known vulnerabilities in either Python requirements file.
+
+No real application was submitted, no recruiter email was sent, and no hosted deployment occurred. The Heroku path exposes the local API methods without a user login system; do not make it a public sensitive-profile service until a remote authentication boundary is added. Keep PostgreSQL and Redis private. The Cloudflare route uses the existing Google identity session for vault operations and serves only public board data from R2.
+
+## Code map
+
+| Area | Entry points | Purpose |
 | --- | --- | --- |
-| UI | web/index.html, web/app.js, src/overview.tsx | Script order lives in index.html. The overview is React. Other screens use browser JavaScript. |
-| Profile | web/account.js, web/core.js, web/files.js, web/autopilot.js | Vault, extraction and optional local encrypted PDF storage. Review extracted values. The batch uses one shared PDF up to 3 MB. |
-| Search | web/boards.js, web/discover.js, web/matching.js, collect.py | 107 configured ATS boards. India, early-career and matching graduation-batch postings rank first. Search can return partial results. |
-| Selection | web/autopilot.js, web/automation.js | Full-time ranking, score and pay filters, company exclusions, one role per employer and a daily cap. Unknown pay requires opt-in. |
-| Chrome | extension/manifest.json, bridge.js, queue.js, background.js, action.js, receipt.js | Content script → service worker → session queue → employer tab → form checks → reference detection. The unpaired popup can inspect visible form structure in read-only preview mode. |
-| Evidence | web/automation.js, web/workflow.js | Sync merges attempts. Reference detection or manual verification is needed for confirmed status. |
-| Outreach | web/outreach.js, web/matching.js, web/studio.js | Contact import and drafts, Gmail send capability, and separate read-only metadata sync for recruiter mail. Live Gmail access and delivery have not been verified. |
-| Local API | server.py, Start.command | FastAPI loopback server. Handles board requests, parsing and optional local generation. |
-| Hosting | hosting/build.py, hosting/service.mjs, hosting/cloudflare.mjs, hosting/accounts.* | Private site build and separate Cloudflare deployment paths. Deploy.command publishes to Cloudflare. Avoid it during local testing. |
-| Quality | tests/, .github/workflows/test.yml | Dashboard, worker, matching, queue, form engine, receipts, outreach and account checks. |
+| Dashboard | `web/app.js`, `web/automation.js`, `web/discover.js`, `src/overview.tsx` | Workspace, discovery, recruiter outreach, settings, and application review. |
+| Browser vault/resumes | `web/core.js`, `web/account.js`, `web/files.js`, `web/autopilot.js` | Client encryption, extraction, account sync, and optional encrypted PDF storage. |
+| Chrome extension | `extension/manifest.json`, `background.js`, `bridge.js`, `queue.js`, `action.js`, `receipt.js` | Pairing, queue, conservative supported-form interaction, and evidence. |
+| Local API | `server.py`, `discovery.py` | Loopback service, file parsing, read-only ATS requests, health, stores, and rate limits. |
+| Background jobs | `worker.py`, `scripts/refresh_cloudflare_r2.py` | Redis stream processing or scheduled full-catalog R2 publication. |
+| Cloudflare | `hosting/cloudflare.mjs`, `hosting/accounts.mjs`, `hosting/accounts.sql` | Google identity, encrypted D1 vault, Worker routing, and R2-backed public board reads. |
+| Heroku | `Procfile`, `scripts/migrate.py`, `.github/workflows/deploy-heroku.yml` | Runtime entry points, release migration, gated manual deployment prep. |
+| Verification | `tests/`, `.github/workflows/` | Synthetic dashboard, API, account, browser, queue, integration and CI checks. |
 
-## Priorities and acceptance criteria
+## Product invariants
 
-1. The synthetic dashboard control audit covers all nine routes and the major controls, including encrypted backup restore, recruiter CSV template downloads, PDF storage, evidence drafting and follow-up controls. It fixed a duplicate-form-ID submit-handler bug and the missing recruiter template. Chrome device emulation found no horizontal overflow on the onboarding screen at 320, 360, or 390 px and on all routes at 390 px. Live OS file picking still depends on the user's browser.
-2. Contact import, matching, personalized drafts, manual sent/replied states, follow-up controls, and mocked Gmail metadata/send flows are covered. Live OAuth consent and mailbox behavior need the user's OAuth Web client and test mailbox; do not send to real recipients during verification.
-3. Keep application dispatch and confirmation distinct. The isolated Chrome fixture covers pairing, attachment, one controlled receipt, duplicate prevention and blocked requests. Real employer submissions remain outside testing. Employer logins, CAPTCHA, consent and uncertain/custom questions stay in manual review.
-4. Keep the local stack and hosted path separate. The local PostgreSQL/Redis stack is service-backed and tested with no skipped integration cases. The hosted D1/OAuth deployment still needs account-specific values and explicit publication authorization.
+- A submit click or extension attempt never proves an application succeeded. Only reliable receipt evidence or manual confirmation does.
+- Unknown answers, login, CAPTCHA, consent, custom form controls, and uncertain submission outcomes stay in human review. Never blindly retry an uncertain application.
+- Gmail sending requires per-message review; metadata sync reads headers only and does not auto-change application stages.
+- All ATS integration and scheduled discovery uses public read-only endpoints. Never send real email or submit a real application during tests.
+- Do not commit vault exports, contacts, resumes, browser sessions, OAuth tokens, or `.env` files. Keep synthetic fixtures clearly separate.
 
-## Practical debugging
+## Next actions
 
-If the dashboard shows the older pairing path, inspect chrome://extensions for duplicate copies and reload the extension and page. Verify the exact dashboard origin, manifest 0.8.0 and a fresh Chrome profile. Use the service worker inspector for sanitized state transitions only. Never export raw session storage. Treat an uncertain submission as pending review.
+1. Commit the reviewed local work with the configured repository identity and push normally to private `main`; inspect the queued initial Actions run and the new run. Fix failures and push corrections.
+2. Follow the one-time [deployment and OAuth setup guide](DEPLOYMENT.md#one-time-setup-checklist). The R2 schedule stays inert until its free-tier check and explicit enable flag. Heroku requires active-credit and authentication-readiness gates plus a manual dispatch.

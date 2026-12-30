@@ -6,8 +6,8 @@ function harness(){
   {id:'openai-1',company:'OpenAI',role:'Software Engineer',status:'Applied',url:'https://jobs.ashbyhq.com/openai/456',applied:new Date(time-86400000).toISOString().slice(0,10)}
  ]
  const records={
-  m1:{id:'m1',threadId:'t1',internalDate:String(time-30000),labelIds:['INBOX'],payload:{headers:[{name:'From',value:'ION Recruiting <talent@iongroup.com>'},{name:'Subject',value:'Application received: Software Developer 2027'},{name:'Date',value:'Tue, 29 Dec 2026 10:00:00 +0000'}]}},
-  m2:{id:'m2',threadId:'t2',internalDate:String(time-20000),labelIds:['INBOX'],payload:{headers:[{name:'From',value:'OpenAI <recruiting@openai.com>'},{name:'Subject',value:'Interview invitation for Software Engineer'},{name:'Date',value:'Tue, 29 Dec 2026 10:00:00 +0000'}]}},
+  m1:{id:'m1',threadId:'t1',internalDate:String(time-30000),labelIds:['INBOX'],payload:{headers:[{name:'From',value:'ION Recruiting <talent@iongroup.example>'},{name:'Subject',value:'Application received: Software Developer 2027'},{name:'Date',value:'Tue, 29 Dec 2026 10:00:00 +0000'}]}},
+  m2:{id:'m2',threadId:'t2',internalDate:String(time-20000),labelIds:['INBOX'],payload:{headers:[{name:'From',value:'OpenAI <recruiting@openai.example>'},{name:'Subject',value:'Interview invitation for Software Engineer'},{name:'Date',value:'Tue, 29 Dec 2026 10:00:00 +0000'}]}},
   m3:{id:'m3',threadId:'t3',internalDate:String(time-10000),labelIds:['INBOX'],payload:{headers:[{name:'From',value:'Unknown <jobs@unknown.example>'},{name:'Subject',value:'Application received'}]}}
  }
  const fetch=async(url,options={})=>{

@@ -1,9 +1,4 @@
 import {account} from './accounts.mjs'
-import '../web/boards.js'
-const boards=globalThis.HirePilotBoards
-export const refreshCrons=['17 1 * * *','17 5 * * *','17 9 * * *','17 13 * * *','17 17 * * *']
-const boardShards=Array.from({length:refreshCrons.length},()=>[])
-boards.forEach((board,index)=>boardShards[index%boardShards.length].push(board))
 const headers={'X-Content-Type-Options':'nosniff','Cache-Control':'no-store','Referrer-Policy':'no-referrer'}
 async function boundedJson(req,maxBytes){
  const declared=req.headers.get('Content-Length')
@@ -53,40 +48,45 @@ async function board(req){
   return Response.json(rows.slice(0,2000).map(j=>Object.fromEntries(keys.filter(k=>j[k]!=null).map(k=>[k,typeof j[k]==='string'?j[k].slice(0,12000):j[k]]))),{headers})
  }finally{clearTimeout(timer)}
 }
-export async function refresh(env,cron=refreshCrons[0]){
- if(!env.DB)return
- const shardIndex=refreshCrons.indexOf(cron)
- if(shardIndex<0)return
- const pending=boardShards[shardIndex].slice()
- async function next(){
- while(pending.length){
- const {provider,slug}=pending.shift()
+async function cachedBoard(env,provider,slug){
+ if(!env.BOARD_CACHE||!['lever','greenhouse','ashby'].includes(provider)||typeof slug!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,89}$/.test(slug))return null
  try{
- const res=await board(new Request('https://worker.invalid/api/jobs',{method:'POST',headers:{'X-HirePilot':'1'},body:JSON.stringify({provider,slug})}))
- if(!res.ok)continue
- const raw=await res.text()
- if(new TextEncoder().encode(raw).length<=1500000)await env.DB.prepare('INSERT OR REPLACE INTO boards VALUES(?,?,?)').bind(provider+'/'+slug,Date.now(),raw).run()
- }catch{/* Keep the previous timestamp. Stale responses are never served. */}
- }
- }
- await Promise.all([next(),next(),next()])
+  const key=provider+'/'+slug,metaObject=await env.BOARD_CACHE.get('meta/'+key+'.json')
+  if(!metaObject)return null
+  const meta=JSON.parse(await metaObject.text()),fetchedAt=Number(meta.fetched_at)
+  if(meta.schema!==1||!Number.isFinite(fetchedAt)||Date.now()-fetchedAt<0||Date.now()-fetchedAt>36*60*60*1000)return null
+  const object=await env.BOARD_CACHE.get('boards/'+key+'.json')
+  if(!object)return null
+  return new Response(object.body,{headers:{...headers,'Content-Type':'application/json','X-HirePilot-Cache':'r2-hit','X-HirePilot-Fetched-At':String(fetchedAt)}})
+ }catch{return null}
 }
-export default {scheduled(event,env,ctx){ctx.waitUntil(refresh(env,event.cron))},async fetch(req,env){
+export default {async fetch(req,env){
  const path=new URL(req.url).pathname
+ if(path==='/healthz'){
+  if(!env.DB||!env.BOARD_CACHE)return new Response('unavailable',{status:503,headers})
+  try{await env.DB.prepare('SELECT 1 AS ready').first();return Response.json({status:'ok'},{headers})}
+  catch{return new Response('unavailable',{status:503,headers})}
+ }
  if(env.DB&&(path.startsWith('/api/')||path.startsWith('/auth/'))){
   try{
    const result=await account(req,env)
    if(result)return result
-   if(req.method==='POST'&&req.headers.get('Origin')===new URL(req.url).origin){
-    const {provider,slug}=await req.clone().json()
-    const row=await env.DB.prepare('SELECT jobs FROM boards WHERE source=? AND refreshed>?').bind(provider+'/'+slug,Date.now()-3600000).first()
-    if(row)return new Response(row.jobs,{headers:{...headers,'Content-Type':'application/json'}})
-   }
   }catch{return new Response(null,{status:503})}
  }
  if(path==='/api/jobs'){
   if(req.headers.get('origin')!==new URL(req.url).origin)return new Response(null,{status:403})
-  try{return await board(req)}catch{return new Response(null,{status:502})}
+  if(req.method!=='POST'||req.headers.get('X-HirePilot')!=='1')return new Response(null,{status:403})
+  let payload
+  try{payload=await req.clone().json()}catch{return await board(req)}
+  try{
+   const cached=await cachedBoard(env,payload?.provider,payload?.slug)
+   if(cached)return cached
+   if(env.DB&&['lever','greenhouse','ashby'].includes(payload?.provider)&&typeof payload?.slug==='string'){
+    const row=await env.DB.prepare('SELECT jobs FROM boards WHERE source=? AND refreshed>?').bind(payload.provider+'/'+payload.slug,Date.now()-3600000).first()
+    if(row)return new Response(row.jobs,{headers:{...headers,'Content-Type':'application/json','X-HirePilot-Cache':'d1-hit'}})
+   }
+   return await board(req)
+  }catch{return new Response(null,{status:502})}
  }
  if(path.startsWith('/api/'))return new Response(null,{status:404})
  const a=await env.ASSETS.fetch(req)

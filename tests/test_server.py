@@ -2,6 +2,7 @@ import unittest, io, json, zipfile
 from unittest.mock import patch,MagicMock
 import openpyxl
 from fastapi.testclient import TestClient
+import server
 from server import app,HOST,parse
 from discovery import RateLimited
 class API(unittest.TestCase):
@@ -16,6 +17,16 @@ class API(unittest.TestCase):
  def test_origin(self):
   self.assertEqual(self.c.post('/api/resume').status_code,403)
   self.assertEqual(self.c.get('/',headers={'Host':'external.example'}).status_code,403)
+ def test_configured_https_origin_and_health(self):
+  c=TestClient(app,base_url='http://demo.example.org')
+  with patch.object(server,'HOST','demo.example.org'),patch.object(server,'ALLOWED_ORIGIN','https://demo.example.org'):
+   self.assertEqual(c.post('/api/resume',headers={'Origin':'https://demo.example.org','X-HirePilot':'1'},content=b'bad').status_code,422)
+   with patch('server.discovery.health',return_value=True):
+    self.assertEqual(c.get('/healthz').status_code,200)
+   with patch('server.discovery.health',return_value=False):
+    response=c.get('/healthz')
+    self.assertEqual(response.status_code,503)
+    self.assertEqual(response.json(),{'status':'unavailable'})
  def test_sheet(self):
   b=io.BytesIO();w=openpyxl.Workbook()
   w.active.append(['Company','Email']);w.active.append(['Test','hello@example.org']);w.save(b)

@@ -1,87 +1,89 @@
 # Deployment and operations
 
+No hosted resource has been provisioned or deployed. This guide records the tested local path and the gated hosted candidates. Keep the strict ₹0 budget: do not activate a paid plan, add a billable resource, or dispatch a production deploy until the selected path and its billing boundary are verified.
+
 ## Local zero-budget mode
 
-The existing `bash Start.command` path stays dependency-light and binds to `127.0.0.1:9031`. Its short-lived board cache is in process memory. No applicant profile, resume, or application state is written by the API.
+Run `bash Start.command` and open `http://127.0.0.1:9031`. This mode keeps the existing loopback binding, uses the process cache, and needs no database or hosted service. It does not require Node at runtime.
 
 ## Optional Docker stack
 
-With Docker Engine and Compose installed, run:
+With Docker Engine and Compose installed:
 
 ```sh
-docker compose up --build
+docker-compose up --build
 ```
 
-Open `http://127.0.0.1:9031`. The API is the only published port and is mapped to loopback. PostgreSQL and Redis have no host port mapping. The default passwords are for a single-user loopback development setup only. For a shared host, set URL-safe `POSTGRES_PASSWORD` and `REDIS_PASSWORD` values in an ignored `.env` file before starting the stack. Do not commit that file.
+Open `http://127.0.0.1:9031`. Only the API port is published and it is bound to loopback. PostgreSQL and Redis have no host port mapping. The default passwords are for single-user local development only. On a shared host, set unique URL-safe `POSTGRES_PASSWORD` and `REDIS_PASSWORD` values in an ignored `.env` file. Never commit `.env`.
 
-The first PostgreSQL volume initialization loads `storage/migrations/001_discovery.sql`. The API also applies numbered, idempotent migrations when `HIREPILOT_AUTO_MIGRATE=1`. Compose waits for PostgreSQL and Redis health before starting the API, then waits for API health and schema migration before starting the refresh worker.
+The first PostgreSQL volume initialization loads `storage/migrations/001_discovery.sql`; the API applies later numbered migrations when `HIREPILOT_AUTO_MIGRATE=1`. The worker reads the same 107-board catalog and queues a full pass at startup and every 24 hours. It stores only public ATS snapshots and normalized listings. `/healthz` checks configured PostgreSQL and Redis before reporting ready. `docker-compose down -v` deletes the local data volumes.
 
-The worker reads the same 107-board catalog as the dashboard, queues a public GET refresh on startup, and repeats every 24 hours. It stores only public ATS snapshots in PostgreSQL and Redis. It continues with the dashboard closed while the host and Docker services stay running. Set `HIREPILOT_PUBLIC_REFRESH_SECONDS` on the worker to change the interval; values below 60 seconds are rejected.
+On macOS, Colima can provide a local Docker Engine: `brew install colima docker docker-compose`, then `colima start --cpu 2 --memory 4 --disk 30`.
 
-At the 30 December 2026 verification, all 107 snapshots were fresh and the store contained 7,181 normalized postings. `ashby/openai` exceeded the 15 MB cap with optional compensation included; the worker retried without that optional field, saved the snapshot, and the dashboard's `/api/jobs` path served the cached result with HTTP 200. Redis had no queued or pending refresh entries after the run.
+## Heroku candidate
 
-Useful operations:
+Heroku is prepared as a candidate, but it does **not** satisfy a guaranteed ₹0 budget until the Student credits are visibly active on the personal Heroku account. The offer applies at most $13 USD per month for 24 months; unused monthly credit does not roll over. The intended service prices are:
 
-```sh
-docker compose ps
-docker compose logs -f app worker
-docker compose down
-```
+| Resource | Plan | Monthly amount | Limits relevant to HirePilot |
+| --- | --- | ---: | --- |
+| Web dyno pool | Eco | $5 | 1,000 shared dyno hours/month; dynos sleep after inactivity. |
+| PostgreSQL | Essential-0 | $5 | 1 GB storage and 20 connections. |
+| Redis-compatible key/value | Mini | $3 | 25 MB and 20 connections. |
+| **Total** |  | **$13** | Exactly consumes the maximum monthly student credit. |
 
-`docker compose down -v` deletes the PostgreSQL and Redis volumes. Use it only when you intend to remove all local discovery data. For a backup, use `pg_dump` against the `db` service; only public job data is stored there. Redis AOF is enabled for the refresh stream, and PostgreSQL remains the durable snapshot source.
+Prices and the $13 credit are documented by [Heroku's current plan guide](https://www.heroku.com/pricing/), [Heroku Postgres plans](https://devcenter.heroku.com/articles/heroku-postgres-plans), and [Heroku's GitHub Student credit terms](https://help.heroku.com/Z3RHNRHD/how-does-the-heroku-for-github-students-program-work). This plan leaves no monthly headroom. Third-party paid add-ons are not covered by the credit. Heroku's Eco pool is shared across every Eco dyno on the account; the web process, Scheduler one-off jobs, and any other Eco workloads share its 1,000 hours. The app must not scale a persistent worker by default.
 
-The self-hosted services use open-source images and require no managed database subscription. They still need a host with disk, RAM, and Docker; this does not make a remote server free.
+The repository has `.python-version` pinned to Python 3.13, `Procfile` entries for `web`, `release`, and optional persistent `worker`, and `requirements.txt` includes the PostgreSQL/Redis drivers. The release phase runs `scripts/migrate.py`. The web process binds `0.0.0.0:$PORT`; configured exact Host and HTTPS Origin checks retain the local default outside production. `/healthz` checks each configured service without returning connection details. The deployment workflow sets a four-connection PostgreSQL pool, caps process-cache entries and item sizes, and disables Redis board snapshots while keeping Redis available for rate limiting.
 
-## Cloudflare Worker path
+For a daily all-board refresh, Heroku Scheduler can run `python worker.py --once`. The free Scheduler add-on is best effort, and its one-off dynos consume Eco hours; it can rarely skip a run. This one-shot worker writes successful snapshots to PostgreSQL, retries failed boards, prunes expired records, and exits nonzero if any board or cleanup failed. Redis does not store large board snapshots on this plan.
 
-The current Worker remains the hosted workspace deployment. Deploy only after the Cloudflare account has these runtime resources and values configured:
+The manual workflow `.github/workflows/deploy-heroku.yml` defaults to `deploy_heroku=false`, requires the `heroku-production` GitHub environment, checks for a user-set active-credit flag and existing database/Redis attachments, captures a PostgreSQL backup, applies release migrations, deploys, polls `/healthz`, and rolls the Heroku app release back after failed verification. It never provisions add-ons. Heroku app rollback does not roll back database contents; migrations must remain additive and backward-compatible. Essential-0 does not provide point-in-time rollback. A backup restore is a separate manual operation; see [PGBackups](https://devcenter.heroku.com/articles/heroku-postgres-backups) and [release rollback](https://devcenter.heroku.com/articles/releases).
 
-- D1 binding `DB` for account sessions and metadata.
-- The Worker stores the client-encrypted vault ciphertext in D1 alongside session metadata. No R2 binding is used by the Wrangler-deployed Worker.
-- `APP_ORIGIN`, `GOOGLE_ID`, and `GOOGLE_SECRET` configured as the Worker’s runtime values/secrets.
-- GitHub production environment variables: `CLOUDFLARE_ACCOUNT_ID`, `D1_DATABASE_ID`, `D1_DATABASE_NAME`, `APP_ORIGIN`, and `GOOGLE_ID`.
-- GitHub production environment secrets: `CLOUDFLARE_API_TOKEN` and `GOOGLE_SECRET`.
+**Security blocker:** the FastAPI API has no user login system. Host/Origin checks and rate limits are not a remote authentication boundary. The workflow also requires `HEROKU_AUTH_READY=yes` in the protected Heroku environment; set that only after an authenticated deployment design is implemented and reviewed. Do not make the Heroku API a public service for sensitive resume/profile requests before then.
 
-`wrangler.jsonc` now schedules five staggered shards at 01:17, 05:17, 09:17, 13:17, and 17:17 UTC. The handler assigns all 107 catalog entries exactly once across those five schedules (21 or 22 board requests per invocation). Its external requests stay below the Workers Free limit of 50 per invocation, and its D1 operations stay below the 1,000 internal-service subrequest limit. This consumes the maximum five Cron Trigger slots available to a Free account, so existing account triggers must be checked before deploy. The generated production config must bind D1 as `DB`; without that binding the scheduled handler returns without refreshing.
+No Heroku account, credit activation, add-on, app, Scheduler job, or deployment is configured. The Student offer may require billing setup; never enter billing details unless you choose to and have confirmed there is no charge or billable overage risk.
 
-The local mocked Worker test proves that each cron expression attempts each catalog entry once; it does not prove live Cloudflare support. Workers Free allows 10 ms CPU per Cron Trigger, and D1 limits an individual string/BLOB/table row to 2 MB. The Worker currently rejects upstream bodies over 12 MB and only caches serialized snapshots up to 1.5 MB. The previously measured `ashby/openai` board response is about 14.4 MB even without optional compensation, so that board cannot currently be served by the hosted route or stored in this D1 cache. The local PostgreSQL/Redis worker does support it with its oversized-board fallback. A hosted run and a chunked/compact D1 strategy are still needed to establish complete hosted coverage.
+## Cloudflare Free hosted workspace and background refresh
 
-This workspace does not contain the account-specific D1 database ID, OAuth client, or production origin. The production workflow is manual and cannot be treated as deployment-ready until those values are configured in the target account. `Deploy.command` also requires an interactive Cloudflare login. The separate platform-host adapter in `hosting/service.mjs` supports R2 but is not the entry point selected by `wrangler.jsonc` or the GitHub deploy workflow. No production deployment was run as part of this work.
+The current hosted workspace remains the Wrangler Worker in `hosting/cloudflare.mjs`. D1 stores Google session metadata and client-encrypted vault ciphertext. A private R2 Standard bucket stores public ATS snapshots. GitHub Actions is scheduled to refresh the entire 107-board catalog daily at 04:23 UTC, away from the start of the hour, but the writer stays disabled until `ENABLE_CLOUDFLARE_REFRESH=yes`. GitHub notes scheduled jobs may be delayed or dropped during high load, and recommends scheduling away from the start of the hour. The Worker reads a small R2 freshness sidecar and streams a fresh board object directly to the browser; it does not parse a large job-board JSON body or store that response in a D1 row.
 
-## Google OAuth setup
+`scripts/refresh_cloudflare_r2.py` uses the same validated providers, bounded 15 MB reads, bounded retry behavior, and Ashby retry without optional compensation as the local fetcher. It writes `boards/{provider}/{slug}.json` and then `meta/{provider}/{slug}.json`. A board's old object and timestamp are left in place if its public fetch fails; an upload failure fails the workflow. The Worker trusts an R2 snapshot for at most 36 hours. An older/missing snapshot falls back to the live Worker route, whose live upstream cap is 12 MB. If the GitHub schedule is missed long enough, the large Ashby board may therefore be unavailable until a refresh succeeds. The GitHub schedule is best effort, not a delivery guarantee. Manual workflow dispatch is available.
 
-Create or select a Google Cloud project, enable the Gmail API, configure the OAuth consent screen, and create a **Web application** OAuth client. Add the deployed `APP_ORIGIN` as an Authorized JavaScript origin and add `APP_ORIGIN/auth/callback` as an Authorized redirect URI. The app also needs the exact local origin when testing Gmail from the local dashboard. Add the account that will perform the credentialed test as a test user while the consent screen is in testing.
+The mock tests verify all 107 catalog entries, per-board freshness sidecars, a 14 MB response streamed by the Worker, stale fallback, and preservation when a fetch fails. They do not verify a live Cloudflare upload, the actual account's Free quotas, or a hosted Worker deployment.
 
-Configure these scopes on the consent screen: `openid`, `email`, `https://www.googleapis.com/auth/gmail.send`, and `https://www.googleapis.com/auth/gmail.metadata`. HirePilot requests sending and metadata access separately, only when their features are opened. The browser asks for the OAuth client ID; the client secret must stay server-side. Put the client ID in the protected GitHub production environment as `GOOGLE_ID`, the secret as `GOOGLE_SECRET`, and use the same client ID in the dashboard Gmail setup. `hosting/accounts.mjs` uses that client for Google account login and the `/auth/callback` exchange.
+The hosted Worker is not the local FastAPI/Ollama service. It supports public board reads from R2, Google sign-in, and the D1 encrypted-vault endpoints. It does not provide the local `/api/resume` or `/api/draft` endpoints; resume extraction falls back to supported in-browser parsing or manual text, and local Ollama compose/rewrite buttons are unavailable in the hosted mode. Local PostgreSQL/Redis storage and the local Compose worker are also not deployed by this Cloudflare path. Do not treat the static site being live as proof that these companion features are hosted.
 
-Google classifies `gmail.send` as sensitive and `gmail.metadata` as restricted. Verification may be required before the app can serve users beyond the configured test users; because the encrypted vault can store matched message-header metadata in D1, confirm Google's restricted-scope verification and security-assessment requirements before public use. Google production verification also requires an owned, verifiable domain and a public product homepage with privacy-policy and terms links. This repository does not yet include those public policy pages or a support address. Do not treat a shared `workers.dev` hostname as proof of domain ownership. Keep OAuth tokens out of the vault and repository.
+Cloudflare documents a monthly R2 Standard free allowance of **10 GB-month, 1 million Class A operations, 10 million Class B operations, and free egress** in its [R2 pricing guide](https://developers.cloudflare.com/r2/pricing/). Usage beyond the allowance is billed. The first refresh overwrites a fixed 107 board keys plus 107 metadata keys, so expected writes are small; actual current account usage is unknown. Keep the bucket private, use Standard storage, disable public `r2.dev` access, and check the account's existing usage and billing controls before enabling the workflow. If account-level usage could exceed the free allowance, do not activate the writer. No paid Cloudflare service is required by the code.
 
-For the GitHub deploy workflow, scope `CLOUDFLARE_API_TOKEN` to the target account and existing Worker with Workers Editor access, plus D1 edit access for the workflow's remote schema command. This config uses `workers.dev` and does not modify DNS routes, so zone route permissions are unnecessary unless a custom domain is added later.
+The Worker deployment workflow is manual and defaults to no deployment. It runs service-backed tests and dependency audits, generates ignored account-specific Wrangler configuration with D1 and R2 bindings, dry-runs, applies the idempotent D1 schema, deploys, and updates the OAuth secret. The R2 bucket must already exist. The D1 board table is retained only for backward-compatible small snapshots; current scheduled publishing uses R2. No Cron Trigger is configured.
 
-The GitHub deploy workflow requires an explicit `workflow_dispatch` boolean and the `production` GitHub environment. It generates an ignored Wrangler config, performs a dry-run, applies the idempotent D1 schema, deploys the Worker, and updates the Google OAuth secret. Configure that environment’s protection rules and values before using it. Keep application/email integration secrets out of the repository and CI logs. The workflow only deploys the Cloudflare Worker; it does not start the optional PostgreSQL/Redis stack.
+GitHub Free includes $12 USD/month of private-repository Actions compute and 500 MB artifact storage. GitHub's [Actions billing guide](https://docs.github.com/en/billing/concepts/product-billing/github-actions) says usage beyond the included quota is blocked without a payment method; a payment method can permit billable overage. Check the account setting. If a payment method is present, set a $0 Actions budget or do not enable scheduled runs. The workflow does not publish snapshot artifacts.
 
-On macOS, the zero-cost Colima route can install Docker Engine and Compose without Docker Desktop: `brew install colima docker docker-compose`, then `colima start --cpu 2 --memory 4 --disk 30`. Use `docker-compose up --build`. If an existing Docker config references an unavailable credential helper, set a temporary empty `DOCKER_CONFIG` and `DOCKER_HOST=unix://$HOME/.colima/default/docker.sock`; do not edit or replace personal Docker credentials to work around it.
+## Google OAuth for Gmail and hosted account sign-in
+
+Create a Google Cloud project, enable Gmail API, configure the consent screen, and create a **Web application** OAuth client. Add the exact local dashboard origin and the deployed `APP_ORIGIN` as Authorized JavaScript origins. Add `APP_ORIGIN/auth/callback` as an Authorized redirect URI. Keep the consent screen in testing and add the authorized test mailbox. Google's [web OAuth setup guide](https://developers.google.com/identity/oauth2/web/guides/get-google-api-clientid) documents these origin and redirect fields.
+
+Configure `openid`, `email`, `https://www.googleapis.com/auth/gmail.send`, and `https://www.googleapis.com/auth/gmail.metadata`. HirePilot requests sending and metadata access separately; metadata sync reads From, Subject, and Date headers only. Google's [current Gmail scope list](https://developers.google.com/workspace/gmail/api/auth/scopes) classifies `gmail.send` as sensitive and `gmail.metadata` as restricted. Google verification and security-assessment requirements may apply before wider use. Production OAuth also requires an owned, verified domain and a public home page with privacy and terms links under Google's [OAuth policies](https://developers.google.com/identity/protocols/oauth2/policies). Do not publish the current `workers.dev` origin as if it proves domain ownership.
+
+For the Cloudflare account workflow, store `GOOGLE_ID` as a GitHub `production` environment variable and `GOOGLE_SECRET` as its secret. Never put the client secret in browser code, the repo, or chat. The dashboard's Gmail setup uses the client ID; access tokens remain in browser memory.
 
 ## One-time setup checklist
 
-Complete these steps only after reviewing the local repository. Keep secret values in the relevant account settings; never paste them into source files, issues, or chat.
+The private GitHub repository is already created and the initial push is already complete. Follow this single sequence only for a hosted Cloudflare deployment; no credential value should be sent to chat.
 
-1. **Authorize GitHub publication.** Confirm creation of the private `raghav-lab/HirePilot` repository and the initial push. `gh` is installed and authenticated as `raghav-lab`; the repository does not exist and no remote is configured. The local branch is ready for review. Repository creation and pushing remain blocked until you give that confirmation.
-2. **Create the Cloudflare Free resources.** In your account, confirm the five Cron Trigger slots are available, create a D1 database, and note the account ID, database name, and database ID. Choose an owned production origin. Do not enable Workers Paid or add a paid resource.
-3. **Create the Cloudflare deploy token.** Create an account-scoped API token with Workers Editor and D1 edit access for the target account/database. Add the token to the GitHub `production` environment as the `CLOUDFLARE_API_TOKEN` secret. Add `CLOUDFLARE_ACCOUNT_ID`, `D1_DATABASE_ID`, `D1_DATABASE_NAME`, and `APP_ORIGIN` as environment variables. Set environment protection so deployment cannot run without an explicit approval.
-4. **Set up Google OAuth.** In Google Cloud, enable Gmail API, configure the OAuth consent screen, and create a Web application client. Add the production origin and `APP_ORIGIN/auth/callback` redirect, plus the exact local origin used for testing. Configure `openid`, `email`, `gmail.send`, and `gmail.metadata`; keep the app in testing and add your test mailbox. Put the client ID in GitHub as `GOOGLE_ID` and the client secret in GitHub as the `GOOGLE_SECRET` secret. Never put the secret in the dashboard or repository.
-5. **Complete public-use prerequisites.** Before serving users outside your own test account, provide the owned and verifiable domain, public privacy and terms pages, and a support address. Review Google's verification/security-assessment requirements for Gmail scopes. A shared `workers.dev` hostname is not a substitute for domain ownership.
-6. **Run the hosted preflight after publication.** Once those values are configured, use the GitHub `workflow_dispatch` action with `deploy_production=true`. Review the dry-run and D1 schema output before treating the deployment as live. The workflow is manual; no hosted deploy has been run from this workspace.
+1. **Confirm GitHub Actions has a no-charge budget.** Review the private-repository Actions allowance. If a payment method is attached, set an Actions budget of $0 or leave the scheduled cache workflow disabled. GitHub's included compute is finite.
+2. **Create Cloudflare Free resources manually.** In a Cloudflare account, create a D1 database and a private Standard R2 bucket. Keep R2 public access disabled and do not enable Workers Paid. Record the account ID, D1 name/ID, and bucket name. Check account-wide R2 use against the free limits before continuing.
+3. **Create two narrowly scoped Cloudflare API tokens.** The deploy token needs account Worker edit and D1 edit access for the account/database. The refresh token needs R2 object read/write access only to the selected bucket. Never place either token in the repository.
+4. **Configure GitHub Actions settings.** In the `production` environment set variables `CLOUDFLARE_ACCOUNT_ID`, `D1_DATABASE_ID`, `D1_DATABASE_NAME`, `R2_BUCKET_NAME`, `APP_ORIGIN`, and `GOOGLE_ID`; set secrets `CLOUDFLARE_API_TOKEN` and `GOOGLE_SECRET`. At repository level set variables `CLOUDFLARE_ACCOUNT_ID` and `R2_BUCKET_NAME`, and secret `CLOUDFLARE_R2_REFRESH_TOKEN`. Leave `ENABLE_CLOUDFLARE_REFRESH` unset for now. Keep both workflows on `ubuntu-latest` and do not add paid runners.
+5. **Configure Google OAuth.** Enable Gmail API, add the local and chosen production origins, add the callback URI, configure the four scopes above, keep the consent screen in testing, and add your test mailbox. Verify account sign-in and Gmail flows only with that mailbox. Never send a real email as part of test runs.
+6. **Enable the scheduled board cache only after the free allowance is confirmed.** Set repository variable `ENABLE_CLOUDFLARE_REFRESH=yes`; until then, the daily 04:23 UTC workflow is inert. Run `Refresh public job cache` manually once, then review its result: it must report 107/107 boards refreshed. Failed boards must remain visibly failed; a success is not inferred from the schedule firing.
+7. **Set production environment protection.** Require your review on the `production` environment. After reviewing the code and test result, explicitly dispatch `HirePilot production deploy` with `deploy_production=true` only when you authorize the Cloudflare release. I have not dispatched it.
+8. **Verify the hosted product.** Check `/health`/account login, account isolation, vault save/restore/delete, `/api/jobs` for ordinary and large boards, all 107 R2 data+metadata pairs, and the freshness response headers. Do not send recruiter emails or submit employer applications.
+9. **Heroku is a separate optional route.** Student benefits are expected to become available after the user's stated 72-hour wait. Confirm credits are active in Heroku before any setup. The exact $13/month Eco + Essential-0 + Mini design has no headroom and the API-auth blocker remains. To use the gated workflow, configure the protected environment with `HEROKU_API_KEY`, `HEROKU_APP_NAME`, `HEROKU_APP_ORIGIN`, `HEROKU_CREDITS_ACTIVE=yes`, and `HEROKU_AUTH_READY=yes`, attach the exact plans manually, and configure Scheduler's `python worker.py --once` job. Do not run it before account credits and the remote-auth implementation are verified.
 
-## Security and privacy checks
+## Security and backup reminders
 
-See [SECURITY-PRIVACY.md](SECURITY-PRIVACY.md) for the data map, assessed controls, findings and limits. The checklist below is for local or self-hosted operation.
-
-- Keep D1, R2, PostgreSQL, and Redis credentials outside source control. `.env` and `.dev.vars*` are ignored and excluded from Docker build context.
-- Do not publish PostgreSQL or Redis ports on a public interface. Change the Compose password defaults before running on a shared host.
-- Keep the API bound to loopback unless a separately reviewed reverse proxy and authentication boundary are added. The API’s host and Origin checks are not a substitute for internet-facing authentication.
-- The default API limits are 1,200 board requests, 60 heavy parsing/generation requests, and 300 stored-job searches per client per minute. Review these values before exposing any additional network boundary.
-- Use a Redis password and private network. Redis is both a cache and a queue; losing Redis can delay refresh jobs, while PostgreSQL keeps successful snapshots.
-- Back up PostgreSQL before schema changes. The migrations are numbered and idempotent; test each new migration with PostgreSQL before deployment.
-- The ATS integration is read-only. Do not add submission, message-send, CAPTCHA, or consent automation to the discovery worker.
-- Test fixtures use synthetic postings and `.invalid` apply URLs. Load tests call only loopback fixtures and the local HirePilot service.
+- Keep `.env`, `.dev.vars*`, `.wrangler.deploy.jsonc`, and `.wrangler.refresh.jsonc` ignored. Keep OAuth values and API tokens in GitHub/Cloudflare secret settings only.
+- Do not expose PostgreSQL or Redis publicly. Change local Compose defaults before sharing the host.
+- Heroku backup capture happens before app deployment. Keep migrations additive. App rollback does not restore changed database data; any PG restore must be deliberate and manual.
+- ATS discovery only reads public job APIs. Application submission and Gmail sending remain outside automated checks.

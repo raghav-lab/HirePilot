@@ -221,8 +221,19 @@ def _posted_at(value):
 
 
 class _MemoryCache:
-    def __init__(self, max_entries=256):
-        self.max_entries = max_entries
+    def __init__(self, max_entries=None, max_entry_bytes=None):
+        if max_entries is None:
+            try:
+                max_entries = int(os.getenv("HIREPILOT_MEMORY_CACHE_ENTRIES", "256"))
+            except ValueError:
+                max_entries = 256
+        if max_entry_bytes is None:
+            try:
+                max_entry_bytes = int(os.getenv("HIREPILOT_MEMORY_CACHE_MAX_ENTRY_BYTES", "0"))
+            except ValueError:
+                max_entry_bytes = 0
+        self.max_entries = max(1, min(max_entries, 4096))
+        self.max_entry_bytes = max(0, max_entry_bytes)
         self.entries = OrderedDict()
         self.lock = threading.Lock()
 
@@ -239,6 +250,15 @@ class _MemoryCache:
             return {"payload": payload, "fetched_at": fetched_at, "expires_at": expires_at}
 
     def set(self, key, item):
+        if self.max_entry_bytes:
+            try:
+                size = len(json.dumps(item["payload"], separators=(",", ":")).encode("utf-8"))
+            except (TypeError, ValueError, UnicodeError):
+                return
+            if size > self.max_entry_bytes:
+                with self.lock:
+                    self.entries.pop(key, None)
+                return
         with self.lock:
             self.entries[key] = (item["payload"], item["fetched_at"], item["expires_at"])
             self.entries.move_to_end(key)
@@ -250,10 +270,14 @@ class PostgresBoardStore:
     """Optional durable public-job snapshot store; it never contains applicant data."""
     def __init__(self, url):
         from psycopg_pool import ConnectionPool
+        try:
+            max_size = int(os.getenv("HIREPILOT_DB_POOL_MAX", "8"))
+        except ValueError:
+            max_size = 8
         self.pool = ConnectionPool(
             conninfo=url,
             min_size=0,
-            max_size=8,
+            max_size=max(1, min(max_size, 20)),
             timeout=2,
             kwargs={"connect_timeout": 2},
             open=True,
@@ -273,6 +297,10 @@ class PostgresBoardStore:
                 for statement in migration.read_text(encoding="utf-8").split(";"):
                     if statement.strip():
                         conn.execute(statement)
+
+    def ping(self):
+        with self.pool.connection() as conn:
+            conn.execute("SELECT 1")
 
     def get(self, provider, slug):
         with self.pool.connection() as conn:
@@ -488,6 +516,7 @@ class DiscoveryService:
         self.redis = None
         self.queue_enabled = os.getenv("HIREPILOT_WORKER_ENABLED") == "1"
         database_url = os.getenv("DATABASE_URL", "")
+        self.database_configured = bool(database_url)
         if database_url:
             store = None
             try:
@@ -504,6 +533,8 @@ class DiscoveryService:
                 LOGGER.warning("PostgreSQL discovery store unavailable (%s)", type(exc).__name__)
                 self.pg = None
         redis_url = os.getenv("REDIS_URL", "")
+        self.redis_configured = bool(redis_url)
+        self.redis_board_cache = os.getenv("HIREPILOT_REDIS_BOARD_CACHE", "1") != "0"
         if redis_url:
             try:
                 import redis
@@ -524,7 +555,7 @@ class DiscoveryService:
         return f"{provider}:{slug}"
 
     def _redis_read(self, provider, slug, stale=False):
-        if not self.redis:
+        if not self.redis or not self.redis_board_cache:
             return None
         key = "hirepilot:board:v1:" + self._key(provider, slug) + (":stale" if stale else "")
         try:
@@ -535,7 +566,7 @@ class DiscoveryService:
             return None
 
     def _redis_write(self, provider, slug, item):
-        if not self.redis:
+        if not self.redis or not self.redis_board_cache:
             return
         try:
             envelope = json.dumps(item, separators=(",", ":"))
@@ -633,6 +664,22 @@ class DiscoveryService:
         payload = self.fetcher(provider, slug)
         self._store(provider, slug, payload)
         return payload
+
+    def health(self):
+        """Check configured backing services without exposing connection details."""
+        try:
+            if self.database_configured:
+                if not self.pg:
+                    return False
+                self.pg.ping()
+            if self.redis_configured:
+                if not self.redis:
+                    return False
+                self.redis.ping()
+            return True
+        except Exception as exc:
+            LOGGER.warning("Configured discovery service health check failed (%s)", type(exc).__name__)
+            return False
 
     def close(self):
         if self.pg:

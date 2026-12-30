@@ -1,0 +1,36 @@
+name: Refresh public job cache
+on:
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: hirepilot-public-board-refresh
+  cancel-in-progress: false
+jobs:
+  refresh:
+    # Keep hosted writes inert until the owner checks account-wide free-tier usage.
+    if: ${{ vars.ENABLE_CLOUDFLARE_REFRESH == 'yes' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Wrangler
+        run: npm install --global wrangler@4
+      - name: Prepare account config
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: python scripts/prepare_cloudflare_refresh.py
+      - name: Refresh all public board objects
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_R2_REFRESH_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME }}
+        run: python scripts/refresh_cloudflare_r2.py

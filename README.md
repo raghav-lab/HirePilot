@@ -2,7 +2,7 @@
 
 HirePilot is a privacy-conscious job search workspace for tracking roles, reviewing matches, managing recruiter conversations, and preparing applications. It combines a dark dashboard with a read-only public job discovery service and an optional Chrome extension for controlled application workflows.
 
-> **Status:** local product and service checks are documented in [TEST-REPORT.md](TEST-REPORT.md). No production deployment or public GitHub repository exists yet. Gmail and hosted Cloudflare setup require account credentials and user-controlled configuration.
+> **Status:** the private repository is [raghav-lab/HirePilot](https://github.com/raghav-lab/HirePilot). Local product and service checks are documented in [TEST-REPORT.md](TEST-REPORT.md). No hosted deployment has been activated. Gmail and Cloudflare still need account configuration; Heroku deployment is gated on active student credits and explicit manual dispatch.
 
 ## Dashboard
 
@@ -22,7 +22,8 @@ These screenshots were captured locally with synthetic names, job history, and r
 - **Recruiter workflow:** import and edit contacts, block opt-outs, match recruiters to relevant openings, generate personalized drafts, record sent/replied states, and track follow-ups.
 - **Gmail integration:** separate OAuth flows for send and read-only message-header tracking. Sending requires recipient and message review. Metadata sync does not read message bodies.
 - **Private workspace:** profile data stays in the encrypted browser vault. Cloud storage, when configured, stores client-encrypted vault data. Public job cache data is separate.
-- **Background refresh:** the local Docker worker refreshes all 107 boards every 24 hours while the host runs. The Cloudflare Worker is configured for five staggered daily shards covering all 107 catalog entries; see [deployment limits](DEPLOYMENT.md#cloudflare-worker-path).
+- **Background refresh:** the local Docker worker refreshes all 107 boards every 24 hours while the host runs. An opt-in daily GitHub Actions workflow publishes the 107 board snapshots and freshness markers to private Cloudflare R2; the Worker streams large cached feeds without parsing them into D1 rows.
+- **Hosted boundaries:** Cloudflare serves public board data and Google-authenticated encrypted vault storage. It does not host the local FastAPI/Ollama resume and AI endpoints; the local PostgreSQL/Redis worker is a separate option.
 - **Responsive dashboard:** nine destinations, compact mobile navigation, onboarding, keyboard search, and accessible status messaging.
 
 ## Technology
@@ -32,7 +33,8 @@ These screenshots were captured locally with synthetic names, job history, and r
 | Dashboard | React 19, TypeScript, JavaScript, CSS |
 | Local service | Python 3, FastAPI, optional PostgreSQL 17 and Redis 7.4 |
 | Browser workflow | Chrome Manifest V3 extension |
-| Hosted workspace | Cloudflare Workers, D1, static Worker assets |
+| Hosted workspace | Cloudflare Workers, D1, private R2, static Worker assets |
+| Scheduled hosted refresh | GitHub Actions, Wrangler R2 object uploads |
 | Testing | Node test suites, Python unittest, Chrome for Testing, controlled ATS fixtures |
 | Local containers | Docker Compose; Colima is a zero-cost Docker Engine option on macOS |
 
@@ -48,15 +50,18 @@ flowchart LR
   Redis --> Refresh[Local background worker]
   Refresh --> PG
   Browser -->|hosted workspace| CF[Cloudflare Worker and static assets]
-  CF --> D1[(D1 sessions, encrypted vault, board cache)]
-  API -->|read-only public GET| ATS[Lever · Greenhouse · Ashby]
+  CF --> D1[(D1 sessions and encrypted vault)]
+  CF --> R2[(Private R2 board snapshots)]
+  Actions[Scheduled GitHub Actions] -->|refreshes all 107 boards| R2
+  Actions -->|public GET| ATS[Lever · Greenhouse · Ashby]
+  API -->|read-only public GET| ATS
   CF -->|read-only public GET| ATS
   Browser -->|approved supported form flow| Extension[Chrome extension]
   Extension --> ATS
   Browser -->|user-authorized scopes| Gmail[Gmail API]
 ```
 
-The local FastAPI mode works without PostgreSQL or Redis. Docker adds durable public-job snapshots and an independent refresh worker. The Cloudflare path is a separate hosted workspace using D1; it does not run PostgreSQL or Redis. The extension requires Chrome to remain open for its queue. Read [ARCHITECTURE.md](ARCHITECTURE.md) for the data boundary and runtime details.
+The local FastAPI mode works without PostgreSQL or Redis. Docker adds durable public-job snapshots and an independent refresh worker. The Cloudflare path is a hosted workspace using D1 for sessions and encrypted vault data, and R2 for public job snapshots. GitHub Actions publishes the daily feed snapshots outside the request-serving Worker. Read [ARCHITECTURE.md](ARCHITECTURE.md) for the data boundary and runtime details.
 
 ## Database design
 
@@ -72,7 +77,7 @@ Indexes cover expiry, full-text search (GIN), salary/currency/period, posting ti
 
 ### Hosted Cloudflare D1
 
-The Wrangler Worker uses `sessions` for expiring session records, `vaults` for revisioned client-encrypted vault ciphertext, and `boards` for public ATS cache snapshots. D1 is not connected to the local PostgreSQL/Redis stack. The current hosted cache has a per-row size limit; oversized board data may be skipped rather than partially reported as fresh.
+The Wrangler Worker uses `sessions` for expiring session records, `vaults` for revisioned client-encrypted vault ciphertext, and retains `boards` for backward-compatible small public snapshots. New hosted snapshots live in a private R2 bucket as `boards/{provider}/{slug}.json`; a small `meta/{provider}/{slug}.json` sidecar records freshness. The Worker streams fresh R2 bodies and never parses the large board JSON in the request path. D1 is not connected to local PostgreSQL or Redis.
 
 ## Installation
 
@@ -124,21 +129,24 @@ This is a cache comparison, not a capacity claim. The run was paced around 19 re
 
 Latest recorded verification in [TEST-REPORT.md](TEST-REPORT.md):
 
-- Node: **65 passed, 0 failed, 0 skipped**.
+- Node test runner: **64 passed, 0 failed, 0 skipped**; the full `npm test` command also passed its direct suites and Cloudflare route checks.
+- Python dependency audits: no known vulnerabilities reported for base or load-test requirements.
 - Dashboard audit: nine destinations and the reported workflows were exercised with synthetic data. Mobile browser emulation covered 320, 360, and 390 px onboarding widths and all nine routes at 390 px with no horizontal overflow.
 - Chrome for Testing: controlled extension fixture passed pairing, PDF attachment, one synthetic receipt, duplicate rejection, and request blocking.
-- PostgreSQL + Redis: **27 passed, 0 skipped** with both services running.
-- Python: **27 passed, 0 skipped** in the service-backed run. `Verify.command` without service URLs reports two optional integration skips.
-- Local scheduled discovery: **107/107** snapshots refreshed, with 7,181 normalized public postings at the recorded check.
+- PostgreSQL + Redis: see the current service-backed result in [TEST-REPORT.md](TEST-REPORT.md); `Verify.command` without service URLs reports two optional integration skips.
+- Python: **36 tests** in the current suite; the default run has two optional service skips. The latest service-backed PostgreSQL/Redis run passed all 36 with zero skips.
+- Local scheduled discovery: **107/107** snapshots refreshed, with 7,181 normalized public postings at the 30 December recorded check. R2 upload tests exercise the full catalog with synthetic fixtures; no live Cloudflare upload has been performed.
 - No real email was sent, no real application was submitted, and no hosted deployment or external publication was performed.
 
 These results describe the recorded environment and checks. The hosted Worker shard test uses mocked ATS and D1 services; it is not a live Cloudflare execution result.
 
 ## Current limitations
 
-- No Cloudflare account, D1 database, production origin, or OAuth client is configured here. The GitHub repository has not been created and the initial push has not happened.
-- Hosted cron is now split into five daily invocations and covers all 107 catalog entries in local mock tests. It uses all five Cron Trigger slots allowed on a Free account; existing triggers in that account may prevent this configuration. Cloudflare Free allows 10 ms CPU per cron invocation and D1 rows up to 2 MB. A known large Ashby board response exceeds the current cache-row threshold, so the hosted schedule cannot yet claim all 107 snapshots were stored successfully. This needs a real Free-account run and, if required, a chunked cache design.
-- Cloudflare D1 and Worker quotas can change; no paid resource is required or enabled by this repository. Verify current plan limits before deployment.
+- No Cloudflare account, D1 database, R2 bucket, production origin, or OAuth client is configured here. The private GitHub repository exists and the initial push at `8282f83` completed; the first Actions run was still queued at the last check.
+- Scheduled GitHub Actions is best effort and can be delayed or missed. Its writer stays inert until `ENABLE_CLOUDFLARE_REFRESH=yes`. The local mock suite covers all 107 R2 object pairs and a large streamed response, but no live upload or Worker execution is verified. Fresh R2 snapshots are used for 36 hours; stale/missing data falls back to the Worker live route, whose upstream body is capped at 12 MB.
+- Cloudflare hosting does not include local FastAPI/Ollama endpoints or the local PostgreSQL/Redis refresh worker. Unsupported resume formats may need pasted text; local AI compose/rewrite requires the loopback service and Ollama.
+- Cloudflare R2 Standard has a free allowance of 10 GB-month, 1 million Class A operations, 10 million Class B operations, and free egress. These are account-level quotas and can change; monitor existing account usage and do not enable a paid plan.
+- Heroku's student credit, when activated, covers at most $13/month for 24 months. The planned Eco/Postgres/Redis stack costs exactly $13/month with no headroom, and Heroku deployment is unsuitable for public sensitive-profile use until remote API authentication is implemented. No resource is provisioned by this repository.
 - Gmail requires a Google OAuth Web client, authorized origin and callback, consent-screen setup, and a test mailbox. Google may require verification for wider use of Gmail scopes.
 - Chrome must remain open for its application queue. CAPTCHA, login, consent, missing answers, uncertain answers, and unsupported forms require manual action.
 - Native OS file pickers, physical mobile devices, live OAuth consent, and sending to a real mailbox were not tested.

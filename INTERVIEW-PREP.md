@@ -4,7 +4,7 @@
 
 HirePilot is a job-search workspace with a browser dashboard, a Chrome form assistant, and optional local discovery infrastructure. It combines job discovery, profile-based matching, conservative application-form assistance, and status tracking. Its central reliability rule is that a queue attempt, a click, and an employer-confirmed application are different states. An application is not marked confirmed just because a button was clicked.
 
-The development target is a zero-rupee local workflow. PostgreSQL, Redis, Docker, Locust and GitHub Actions are optional or local infrastructure. Cloudflare hosting is optional and requires an account plus OAuth configuration; it is not assumed to be free forever.
+The development target is a zero-rupee local workflow. PostgreSQL, Redis, Docker, Locust and GitHub Actions are optional or local infrastructure. Cloudflare Free is prepared as the hosted path, with account-level R2 and Actions limits to verify. Heroku's planned Eco + Essential-0 + Mini stack costs exactly $13/month and is viable only while the student's $13 monthly credit is active; it has no headroom and is gated.
 
 ## One-minute architecture explanation
 
@@ -12,7 +12,7 @@ The dashboard is mostly browser JavaScript, with a React overview compiled from 
 
 The Chrome Manifest V3 extension pairs with the dashboard for a short time, receives only approved profile fields, and inspects supported employer forms. It fills only recognized fields from saved facts. Unknown questions, custom widgets, login, CAPTCHA and consent stop the flow for review. Receipts or manual evidence are required to move from attempted to confirmed.
 
-The user vault is encrypted in the browser before storage. The Wrangler Cloudflare path stores encrypted ciphertext and account/session metadata in D1. The separate platform-host adapter stores ciphertext in R2 using the platform-authenticated user ID. Neither is the local PostgreSQL discovery database.
+The user vault is encrypted in the browser before storage. The Wrangler Cloudflare path stores encrypted ciphertext and account/session metadata in D1. Public ATS snapshots use a private R2 bucket, separate from the encrypted-vault R2 adapter and from local PostgreSQL discovery. A scheduled GitHub Action refreshes the complete catalog and writes a timestamp sidecar per board. The Worker streams fresh R2 JSON rather than parsing large snapshots under a short CPU budget.
 
 ## Runtime and data flow
 
@@ -29,7 +29,9 @@ flowchart LR
   Worker -->|read-only GET| ATS
   Worker --> PG
   UI -->|encrypted vault| D1[(Wrangler D1)]
-  UI -->|platform workspace| R2[(Separate R2 adapter)]
+  Actions[Scheduled GitHub Actions] -->|daily 107-board refresh| R2[(Private R2 snapshots)]
+  CF[Cloudflare Worker] --> R2
+  UI -->|platform workspace| R2Vault[(Separate R2 vault adapter)]
 ```
 
 ### Main components
@@ -40,8 +42,8 @@ flowchart LR
 | Vault and resume tools | `web/core.js`, `web/account.js`, `web/files.js`, `web/autopilot.js` | Client-side encryption, local/hosted sync, extraction and optional local encrypted PDF storage. |
 | Chrome extension | `extension/manifest.json`, `background.js`, `bridge.js`, `queue.js`, `action.js`, `receipt.js` | Pairing, short-lived job queue, conservative form handling, attachment and receipt evidence. |
 | Local service | `server.py`, `discovery.py` | Loopback API, public-board fetching, bounded document parsing, optional local generation, cache/store integration and API rate limits. |
-| Refresh worker | `worker.py` | Reads Redis stream jobs, fetches only approved public ATS board APIs, persists snapshots, retries failures and dead-letters exhausted work. |
-| Hosted paths | `hosting/cloudflare.mjs`, `hosting/accounts.mjs`, `hosting/service.mjs` | D1/Google OAuth Worker and a separate platform-authenticated R2 adapter. |
+| Refresh worker | `worker.py`, `scripts/refresh_cloudflare_r2.py` | Local Redis-stream refresh or one-shot PostgreSQL pass; scheduled R2 publisher fetches all public ATS board APIs and preserves prior objects on source failures. |
+| Hosted paths | `hosting/cloudflare.mjs`, `hosting/accounts.mjs`, `hosting/service.mjs` | D1/Google OAuth Worker, R2 public board cache, and a separate platform-authenticated R2 vault adapter. |
 | Verification | `tests/`, `.github/workflows/` | Synthetic form, browser, account, discovery, integration and CI checks. |
 
 ## Job discovery and matching
@@ -87,7 +89,7 @@ Profile, contact and resume information are intentionally absent from these tabl
 
 ## Cache, queues, retries and idempotency
 
-The process cache is bounded to 256 entries and works without external services. Redis stores hot and stale snapshots, enforces a shared sliding-window limit with an atomic Lua script, and carries refresh requests in a stream. A dedupe key avoids enqueuing the same board repeatedly. Consumer groups permit pending-work reclaim after an idle threshold. Retry count and backoff are bounded; exhausted work moves to a dead-letter stream. PostgreSQL upserts and board keys make repeat refreshes safe.
+The process cache defaults to 256 entries and works without external services; entry count and maximum stored snapshot size are configurable. Redis stores hot and stale snapshots, enforces a shared sliding-window limit with an atomic Lua script, and carries refresh requests in a stream. A dedupe key avoids enqueuing the same board repeatedly. Consumer groups permit pending-work reclaim after an idle threshold. Retry count and backoff are bounded; exhausted work moves to a dead-letter stream. PostgreSQL upserts and board keys make repeat refreshes safe. `worker.py --once` provides a bounded, full-catalog process for scheduled one-off use.
 
 When Redis is down, discovery can use PostgreSQL and then process memory; the worker queue is unavailable, so a cold refresh can happen synchronously. When PostgreSQL is down, the service can keep process/Redis copies but cannot provide durable search. The request limiter falls back to process-local state and therefore does not coordinate replicas. These fallbacks fit a local single-instance deployment, not a horizontally scaled public service.
 
@@ -98,6 +100,7 @@ When Redis is down, discovery can use PostgreSQL and then process memory; the wo
 - Keep the local service bound to loopback. Host, Origin and custom-header checks add browser request protections; they are not a substitute for remote authentication.
 - Limit parsing and upstream responses, reject redirects and validate provider/slug before constructing ATS URLs.
 - Keep Redis and PostgreSQL private to Compose and publish only the local API on `127.0.0.1`.
+- Keep the R2 bucket private, use a bucket-scoped refresh token, and never store applicant data in the public board cache.
 - Keep extension permissions narrow and use a review stop when the form cannot be understood safely.
 - Bound hosted request bodies during streaming; a `Content-Length` header alone is not a reliable size guard.
 - Separate the Wrangler+D1 deployment from the platform-host+R2 adapter. They are different hosting paths with different identity/configuration assumptions.
@@ -116,7 +119,7 @@ Trade-offs to discuss:
 
 ## Deployment and CI
 
-`compose.yaml` runs the local API, PostgreSQL, Redis and worker. The API port is loopback-only; database and Redis have no host port mapping. Named volumes persist discovery state. This stack has been executed locally with Colima. GitHub Actions defines PostgreSQL/Redis-backed tests, dependency audits, build, synthetic load smoke and Docker build. The workflow source is present, but it has not run on GitHub because no remote repository is configured here.
+`compose.yaml` runs the local API, PostgreSQL, Redis and worker. The API port is loopback-only; database and Redis have no host port mapping. Named volumes persist discovery state. GitHub Actions defines PostgreSQL/Redis-backed tests, dependency audits, build, synthetic load smoke and Docker build. The repository is private at `raghav-lab/HirePilot`; the initial push is at `8282f83`, and its first Actions run was queued during the current check. A second workflow prepares daily R2 snapshots. The Heroku deploy workflow is manually dispatched and gated by active credit and an authentication-readiness flag.
 
 The Cloudflare workflow is manually dispatched and gated by a boolean and the `production` environment. It builds/tests, creates ignored account-specific Wrangler config, dry-runs, applies D1 schema and deploys. It has not been run because production credentials/resources are absent. No public push or deployment was made.
 
@@ -137,4 +140,4 @@ The Cloudflare workflow is manually dispatched and gated by a boolean and the `p
 
 ## Honest limitations
 
-The board catalog can become stale. The match score is not a hiring prediction. Employer form markup varies and the extension deliberately stops on uncertain controls. Gmail sync is mocked and no mailbox was connected during verification. The hosted OAuth, D1 and R2 paths were not deployed. Local container load tests are not a public capacity test. Read [TEST-REPORT.md](TEST-REPORT.md), [BENCHMARKS.md](BENCHMARKS.md), and [SECURITY-PRIVACY.md](SECURITY-PRIVACY.md) for current evidence and boundaries.
+The board catalog can become stale. The match score is not a hiring prediction. Employer form markup varies and the extension deliberately stops on uncertain controls. Gmail sync is mocked and no mailbox was connected during verification. The hosted OAuth, D1 and R2 paths were not deployed; scheduled runs are best effort and can be delayed. The Heroku API has no remote login system and is not ready for public sensitive-profile use. Local container load tests are not a public capacity test. Read [TEST-REPORT.md](TEST-REPORT.md), [BENCHMARKS.md](BENCHMARKS.md), and [SECURITY-PRIVACY.md](SECURITY-PRIVACY.md) for current evidence and boundaries.

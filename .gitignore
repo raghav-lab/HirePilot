@@ -12,6 +12,7 @@ __pycache__/
 *.sqlite3
 *.db
 .env*
+!.env.example
 .DS_Store
 *.xlsx
 *.pdf
@@ -28,5 +29,6 @@ node_modules/
 
 wrangler.accounts.jsonc
 .wrangler.deploy.jsonc
+.wrangler.refresh.jsonc
 .dev.vars*
 benchmark-results/

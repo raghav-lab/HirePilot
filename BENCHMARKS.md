@@ -45,3 +45,7 @@ This matched pair used the running local Compose stack with PostgreSQL 17, Redis
 The task mix and pacing were identical: 10 users, 2 users/second spawn, 30 seconds, weighted board lookups plus dashboard and catalog GETs. API process CPU was sampled every 100 ms and can exceed 100% when a process uses more than one core. RSS and CPU exclude Locust, the fixture process, PostgreSQL, Redis, and the Colima VM. With caching enabled, the first cold miss populated PostgreSQL and Redis; repeated requests mostly hit the API process cache. The avoided-call metric therefore measures end-to-end cache effectiveness, not the Redis hit ratio alone.
 
 This is one matched Compose pair, not a capacity test. p99 is based on roughly 560 requests and is sensitive to a few slow samples. No stable p99 improvement or production throughput claim is made. The earlier host-only pairs are preserved above for comparison; the workload was paced near 19 requests/second in both environments.
+
+## Hosted cache work | 31 December
+
+The GitHub Actions + R2 publisher and Worker streaming route have functional synthetic coverage, including a 14 MB mocked response and all 107 catalog entries. No Cloudflare account or live R2 object was used, so there is no hosted latency, throughput, quota, or cache-hit benchmark to report. Treat R2 as an architecture and correctness check until a user-configured Free account can be measured independently.

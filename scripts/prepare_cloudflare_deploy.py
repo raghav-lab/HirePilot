@@ -12,6 +12,7 @@ required = (
     "D1_DATABASE_ID",
     "D1_DATABASE_NAME",
     "APP_ORIGIN",
+    "R2_BUCKET_NAME",
     "GOOGLE_ID",
     "GOOGLE_SECRET",
 )
@@ -29,6 +30,10 @@ config["d1_databases"] = [{
     "binding": "DB",
     "database_name": os.environ["D1_DATABASE_NAME"],
     "database_id": os.environ["D1_DATABASE_ID"],
+}]
+config["r2_buckets"] = [{
+    "binding": "BOARD_CACHE",
+    "bucket_name": os.environ["R2_BUCKET_NAME"],
 }]
 config["vars"] = dict(config.get("vars", {}), APP_ORIGIN=os.environ["APP_ORIGIN"], GOOGLE_ID=os.environ["GOOGLE_ID"])
 path = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / ".wrangler.deploy.jsonc"

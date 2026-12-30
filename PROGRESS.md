@@ -1,25 +1,24 @@
-# HirePilot progress | 30 December 2026
+# HirePilot progress | 31 December 2026
 
 ## Product state
 
-- **Dashboard:** the synthetic audit visited all nine destinations and exercised the recorded product controls for jobs, reminders, recruiter contacts, outreach, follow-ups, review, preferences, profile extraction, backups, PDF storage, and extension pairing. A duplicate form ID that broke backup restore and a missing recruiter CSV template were fixed. Chrome emulation checked all routes at 390 px and onboarding at 320, 360, and 390 px without horizontal overflow.
-- **Applications:** supported Chrome workflows keep preview, review, dispatch, and evidence-backed confirmation separate. The isolated Chrome fixture passed pairing, synthetic PDF attachment, one controlled receipt, duplicate rejection, and network blocking. Unknown answers, CAPTCHA, login, consent, and unsupported form controls stay in human review.
-- **Recruiter outreach:** contact import, opt-out blocking, role matching, personalized drafts, follow-up tracking, and manual sent/replied states are covered. Gmail send and header-only sync are mocked; no mailbox was connected and no message was sent.
-- **Job discovery:** the catalog has 107 verified public Lever, Greenhouse, and Ashby feeds. The local background worker refreshed all 107 snapshots and stored 7,181 normalized listings at the latest recorded check. The oversized Ashby response uses a local retry without optional compensation fields.
-- **Local services:** PostgreSQL 17 and Redis 7.4 run in the loopback-only Compose stack. The service-backed Python suite passed 27 tests with zero skips. Local discovery continues when the dashboard is closed while the worker and services remain running.
-- **Cloudflare preparation:** five daily cron shards are configured to attempt every catalog entry once. The local mock test covers all 107 entries, but no Cloudflare account or D1 database is connected. The 12 MB Worker response limit and 1.5 MB D1 cache threshold leave the known 14.4 MB `ashby/openai` result unsupported in hosted mode. See [DEPLOYMENT.md](DEPLOYMENT.md) for Free-plan limits and setup steps.
-- **GitHub preparation:** the local author identity is `Raghav Chauhan <chauhanraghav215@gmail.com>`. `gh` 2.95.0 is authenticated as `raghav-lab`; `raghav-lab/HirePilot` does not exist and no remote is configured. The professional README and synthetic screenshots are ready locally. Repository creation and initial push still need explicit confirmation.
+- **Dashboard:** synthetic UI audit covers nine routes, core job and recruiter workflows, follow-ups, review states, profile tools, encrypted backup/restore, reminders, and extension pairing. Desktop and emulated mobile checks found no horizontal overflow at the recorded widths.
+- **Applications:** supported Chrome workflows distinguish preview, review, dispatch, and evidence-backed confirmation. Controlled fixture checks passed pairing, attachment, one synthetic receipt, duplicate rejection, and request blocking. Unknown answers, CAPTCHA, login, consent, and uncertain status stay in manual review.
+- **Recruiter outreach:** contact import, suppression, matching, personalized drafts, follow-up tracking, manual sent/replied states, and mocked Gmail metadata/sending paths are covered. No real mailbox or recipient was used.
+- **Job discovery:** 107 public Lever, Greenhouse, and Ashby boards remain the catalog. The local worker refreshes in the background while the host and services run. The hosted publisher now fetches all 107 via scheduled GitHub Actions and writes each successful snapshot plus freshness metadata to private R2; live setup is still required.
+- **Local services:** Compose services include PostgreSQL 17 and Redis 7.4. Health checks now cover configured dependencies, and the API pool/cache limits are configurable. The one-shot worker refreshes the full catalog and fails its process if any board or cleanup step fails.
+- **Cloudflare:** the Worker can stream a fresh large snapshot from R2; daily GitHub Actions avoids the Worker Cron CPU and D1 row-size bottlenecks. The run is scheduled for 04:23 UTC, away from the top of the hour, but remains inert until `ENABLE_CLOUDFLARE_REFRESH=yes`. The Worker and uploader are locally tested only; no R2 bucket, D1 database, deploy token, or live execution exists. Hosted mode does not provide the local FastAPI/Ollama endpoints.
+- **Heroku:** Python runtime, Procfile, release migration, health endpoint, cache/pool limits, manual deployment workflow, backup-before-deploy, and app-release rollback are prepared. Heroku's student credit and service account are not active here. Deployment is gated by a user-set credit confirmation and a manual workflow dispatch. Exact planned monthly cost is $13 USD with no headroom.
+- **GitHub:** `raghav-lab/HirePilot` is private and `main` was pushed at `8282f83`. The initial Actions run was still queued during the last check. Current deployment changes are not yet pushed.
 
 ## Latest checks
 
-- `npm run build`: passed.
-- `npm test`: **65 passed, 0 failed, 0 skipped**, including the five-shard 107-board mock check.
-- `bash Verify.command`: passed in the project environment; its Python suite ran 27 tests with 25 passed and 2 optional service skips when service URLs were unset.
-- PostgreSQL + Redis integration: **27 passed, 0 skipped** with both services running.
-- Chrome for Testing 159.0.8154.112: controlled extension fixture passed.
-- Browser layout review: nine routes at 390 px and onboarding at 320, 360, and 390 px passed the recorded no-overflow checks.
-- Synthetic Compose benchmark: 560 requests per cache mode, zero failures, about 19 requests/second; caching avoided 99.73% of repeat fixture calls. It is a cache comparison, not a capacity claim.
+- `bash Verify.command` passed: build, `npm audit` (0 vulnerabilities in 57 packages), Node tests, Python suite, and generated Worker checks.
+- Node's test runner reported 64 passing subtests with no failures or skips. Python's default run reported 36 tests, with two optional service-backed tests skipped when service URLs were unset; the service-backed run against PostgreSQL and Redis passed all 36 with zero skips.
+- R2 tests exercise the full 107-entry catalog with synthetic feeds, a 14 MB Worker cache stream, sidecar freshness, failure preservation, and upload retry behavior. No live R2 upload occurred.
+- Python dependency audits found no known vulnerabilities in either requirements file. The Cloudflare deploy workflow runs service-backed PostgreSQL/Redis checks and audits before a manually dispatched deploy.
+- No real application was submitted, no email was sent, and no public deployment was performed.
 
 ## External boundary
 
-No real application was submitted, no real email was sent, no live Gmail OAuth flow was run, and no Cloudflare deploy or GitHub publication occurred. Two unreachable pre-correction commit objects remain in the local object store; they are not reachable from `main` and will not be sent by a normal branch push. The complete setup checklist is in [DEPLOYMENT.md](DEPLOYMENT.md#one-time-setup-checklist).
+The one consolidated setup guide is in [DEPLOYMENT.md](DEPLOYMENT.md#one-time-setup-checklist). Required user actions include selecting the Cloudflare path and configuring its free account resources, Google OAuth, the narrowly scoped R2 refresh token, or confirming active Heroku credits and exact plans before any manual deployment. GitHub private repo publication was authorized and completed; external Cloudflare/Heroku deployment was not authorized or performed.

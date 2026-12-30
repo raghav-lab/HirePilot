@@ -61,15 +61,3 @@ test('explicit account deletion clears encrypted vault and every account session
  assert.equal(db.prepare('SELECT count(*) AS n FROM sessions WHERE owner=?').get('delete-owner').n,0)
  assert.equal((await service.fetch(new Request(origin+'/api/vault',{headers:{Origin:origin,Cookie:second,'X-HirePilot':'1'}}),env)).status,401)
 })
-test('scheduled public job refresh preserves good snapshots on provider failure',async t=>{
- const {refresh,refreshCrons}=await import('../hosting/cloudflare.mjs')
- const {db,env}=setup();t.after(()=>db.close())
- const old=global.fetch;t.after(()=>global.fetch=old)
- global.fetch=async()=>Response.json([{title:'Developer'}])
- await refresh(env,refreshCrons[0])
- const refreshed=db.prepare('SELECT count(*) AS n FROM boards').get().n
- assert.equal(refreshed,Math.ceil(globalThis.HirePilotBoards.length/refreshCrons.length))
- global.fetch=async()=>new Response(null,{status:503})
- await refresh(env,refreshCrons[0])
- assert.equal(db.prepare('SELECT count(*) AS n FROM boards').get().n,refreshed)
-})

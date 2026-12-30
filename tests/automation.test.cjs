@@ -22,7 +22,7 @@ test('origin, email, link and cap validation',async()=>{
  await assert.rejects(run('start',2,1));await assert.rejects(run('start',1,101))
  await assert.rejects(c.queueCommand({cmd:'start',email},'https://example.org'))
  await assert.rejects(c.queueCommand({cmd:'start',email:'x'},origin))
- assert.ok(!vm.runInContext("safeJob('https://jobs.lever.co.other.com/x/abc')",c))
+ assert.ok(!vm.runInContext("safeJob('https://jobs.lever.co.other.example/x/abc')",c))
 })
 test('reply signal uses tracked sender after sent message, ignores other addresses',()=>{
  const c=vm.createContext({URL,TextEncoder,document:{addEventListener(){}}})
@@ -47,7 +47,7 @@ test('only explicit INR salary intervals yield LPA and follow-ups respect opt-ou
  const salaryRange={currency:'INR',interval:'year',min:1400000}
  assert.equal(c.annualLpa({salaryRange}),14)
  assert.equal(c.annualLpa({salaryRange:{...salaryRange,interval:'month'}}),168)
- const email='hr@acme.com',url='https://acme.com/roles/1'
+ const email='hr@acme.example',url='https://acme.example/roles/1'
  const d={profile:{name:'Tester',skills:'Java',email:'t@example.org',roles:'Developer',locations:'Pune'},contacts:[{email,state:'Sent',company:'Acme'}],jobs:[{url,company:'Acme',role:'Java Developer',location:'Pune',status:'Saved',desc:'Java',type:'Full-time'}]}
  const r={state:'Sent',company:'acme',thread:'t',time:Date.now()-8*86400000,checked:Date.now(),email,job:url}
  assert.ok(c.followTarget(r,d))
