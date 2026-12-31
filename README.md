@@ -2,7 +2,7 @@
 
 HirePilot is a privacy-conscious job search workspace for tracking roles, reviewing matches, managing recruiter conversations, and preparing applications. It combines a dark dashboard with a read-only public job discovery service and an optional Chrome extension for controlled application workflows.
 
-> **Status:** the private repository is [raghav-lab/HirePilot](https://github.com/raghav-lab/HirePilot). Local product and service checks are documented in [TEST-REPORT.md](TEST-REPORT.md). No hosted deployment has been activated. Remote FastAPI Google sign-in is implemented but needs the OAuth client and credentialed verification; Gmail and Cloudflare also need account configuration. Heroku deployment remains gated on active student credits and an explicit manual dispatch.
+> **Status:** this public portfolio repository is [raghav-lab/HirePilot](https://github.com/raghav-lab/HirePilot). Local product and service checks are documented in [TEST-REPORT.md](TEST-REPORT.md); GitHub Actions completed successfully for commit `e2c7662`. No hosted deployment has been activated. Remote FastAPI Google sign-in is implemented but needs the OAuth client and credentialed verification; Gmail and Cloudflare also need account configuration. Heroku deployment remains gated on active student credits and an explicit manual dispatch.
 
 ## Dashboard
 
@@ -144,13 +144,13 @@ Latest recorded verification in [TEST-REPORT.md](TEST-REPORT.md):
 - PostgreSQL + Redis: see the current service-backed result in [TEST-REPORT.md](TEST-REPORT.md); `Verify.command` without service URLs reports four optional service skips.
 - Python: **41 tests** in the current suite; the default run has four optional service skips. The latest service-backed PostgreSQL/Redis run passed all 41 with zero skips.
 - Local scheduled discovery: **107/107** snapshots refreshed, with 7,181 normalized public postings at the 30 December recorded check. R2 upload tests exercise the full catalog with synthetic fixtures; no live Cloudflare upload has been performed.
-- No real email was sent, no real application was submitted, and no hosted deployment or external publication was performed.
+- No real email was sent, no real application was submitted, and no Cloudflare or Heroku deployment was performed. The public GitHub repository is the portfolio publication.
 
 These results describe the recorded environment and checks. The hosted Worker shard test uses mocked ATS and D1 services; it is not a live Cloudflare execution result.
 
 ## Current limitations
 
-- No Cloudflare account, D1 database, R2 bucket, production origin, or OAuth client is configured here. The private repository is up to date; GitHub has not assigned runners to recent Actions runs, so no hosted CI result is available yet.
+- No Cloudflare account, D1 database, R2 bucket, production origin, or OAuth client is configured here. GitHub Actions completed the full check workflow for commit `e2c7662`; no hosted service is deployed.
 - Scheduled GitHub Actions is best effort and can be delayed or missed. Its writer stays inert until `ENABLE_CLOUDFLARE_REFRESH=yes`. The local mock suite covers all 107 R2 object pairs and a large streamed response, but no live upload or Worker execution is verified. Fresh R2 snapshots are used for 36 hours; stale/missing data falls back to the Worker live route, whose upstream body is capped at 12 MB.
 - Cloudflare hosting does not include local FastAPI/Ollama endpoints or the local PostgreSQL/Redis refresh worker. Unsupported resume formats may need pasted text; local AI compose/rewrite requires the loopback service and Ollama.
 - Cloudflare R2 Standard has a free allowance of 10 GB-month, 1 million Class A operations, 10 million Class B operations, and free egress. These are account-level quotas and can change; monitor existing account usage and do not enable a paid plan.

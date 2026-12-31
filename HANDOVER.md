@@ -4,7 +4,7 @@
 
 HirePilot is a dark browser dashboard with a local FastAPI companion, optional PostgreSQL/Redis discovery services, a controlled Chrome extension, and a separate Cloudflare Worker workspace. The public ATS catalog stays at 107 boards. FastAPI now has a Google OIDC remote-auth mode backed by PostgreSQL; its tests use synthetic identities and never reach Google. The controlled Chrome test produced one receipt only from its synthetic employer fixture. Live OAuth and all real email/application side effects remain untested by design.
 
-`main` includes the deployment preparation on the private `raghav-lab/HirePilot` remote. Repo-local Git identity matches the requested identity. The deployment-preparation work was pushed normally. Recent Actions runs remain queued with no hosted CI result. Do not force-push.
+`main` includes the deployment preparation on the public `raghav-lab/HirePilot` remote. Repo-local Git identity matches the requested identity. The GitHub Actions workflow passed for commit `e2c7662`, including service-backed tests and the production image build. No hosted services were deployed. Do not force-push.
 
 ## Recent deployment work
 
